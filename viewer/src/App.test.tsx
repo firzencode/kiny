@@ -1,3 +1,4 @@
+import { EMPTY_CHARACTERS } from '@kiny/player'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -25,7 +26,7 @@ function realLoaded(): LoadedStory {
   const { program } = analyze(res.files)
   const start = resolveStart(program!, res.entry)!
   const seed = 12345
-  return { story: createStory(program!, { start, seed }), assetBase: 'demo/', projectCss: '', characters: new Map(), title: '雾港之夜', version: '1.0.0', id: undefined, program: program!, start, seed }
+  return { story: createStory(program!, { start, seed }), assetBase: 'demo/', projectCss: '', characters: EMPTY_CHARACTERS, title: '雾港之夜', version: '1.0.0', id: undefined, program: program!, start, seed }
 }
 
 /**
@@ -41,7 +42,7 @@ function loadedWithMidChoice(): LoadedStory {
   const { program } = analyze(res.files)
   const start = resolveStart(program!, res.entry)!
   const seed = 12345
-  return { story: createStory(program!, { start, seed }), assetBase: 'demo/', projectCss: '', characters: new Map(), title: '雾港之夜', version: '1.0.0', id: undefined, program: program!, start, seed }
+  return { story: createStory(program!, { start, seed }), assetBase: 'demo/', projectCss: '', characters: EMPTY_CHARACTERS, title: '雾港之夜', version: '1.0.0', id: undefined, program: program!, start, seed }
 }
 
 /**
@@ -59,7 +60,7 @@ function loadedWithError(): LoadedStory {
   const { program } = analyze(res.files)
   const start = '起'
   const seed = 12345
-  return { story: createStory(program!, { start, seed }), assetBase: 'demo/', projectCss: '', characters: new Map(), title: '雾港之夜', version: '1.0.0', id: undefined, program: program!, start, seed }
+  return { story: createStory(program!, { start, seed }), assetBase: 'demo/', projectCss: '', characters: EMPTY_CHARACTERS, title: '雾港之夜', version: '1.0.0', id: undefined, program: program!, start, seed }
 }
 
 describe('App', () => {

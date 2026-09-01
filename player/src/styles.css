@@ -126,6 +126,25 @@
   .advance-indicator::after { animation: none; opacity: .7; }
 }
 
+/* manual 滚动模式的「下面还有」提示：与 .advance-indicator 同形态的呼吸三角，但它是**可点的按钮**
+   （点一下滚到底），故不能复用那个类——那条是 pointer-events:none 的纯提示。
+   两者可能争同一个位置（句中点击档 <pause> 在 flow 下也会亮推进三角），由 Player 让位处理。
+   按钮底色 / 边框全清掉：视觉上它就是一个三角，不是一颗按钮。 */
+.scroll-more-indicator { position: sticky; bottom: 12px; align-self: center;
+  /* flex:none 不可省：本容器是 column flex 且内容恒溢出，默认 flex-shrink:1 会把按钮压成
+     三角本身的 9px 高——那是「能看见但点不中」的尺寸。它是**可点控件**，点击区必须留够。 */
+  flex: none; width: 44px; height: 32px; padding: 0; border: 0; background: none; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; }
+.scroll-more-indicator::after {
+  content: ""; width: 0; height: 0;
+  border-left: 7px solid transparent; border-right: 7px solid transparent;
+  border-top: 9px solid var(--kiny-accent);
+  animation: advance-breathe 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .scroll-more-indicator::after { animation: none; opacity: .7; }
+}
+
 /* 选项。注意 `.choice` 另有一条 `white-space: pre-wrap`（见上「空白保留」），别漏。 */
 .choices { display: flex; flex-direction: column; gap: 10px; margin-top: 18px; }
 .choice { text-align: left; padding: 12px 16px; font: inherit; font-size: 1rem; color: var(--kiny-control-text);

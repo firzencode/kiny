@@ -8,6 +8,9 @@ export type ResolveAsset = (filename: string) => string
 /** 正文推进模式：line = 逐段等点击；flow = 一路流到选项（默认）。 */
 export type StepMode = 'line' | 'flow'
 
+/** 阅读视角滚动策略：auto = 新内容进来滚到底（默认）；manual = 播放层不主动滚，视角归读者。 */
+export type ScrollMode = 'auto' | 'manual'
+
 /** 打字机默认值（集中定义）。80 字/秒（12.5ms/字）出字利落不候读；
  * 淡入 300ms ≈ 24 字的滚动渐显窗口——不调任何参数也有可感知的柔和淡入。 */
 export const DEFAULT_TEXT_SPEED = 80 // 字 / 秒
@@ -19,6 +22,13 @@ export interface HostState {
   bgm: { src: string; playing: boolean } | null
   /** 正文推进模式（@step_mode），默认 flow。 */
   stepMode: StepMode
+  /**
+   * 阅读视角滚动策略（@scroll_mode），默认 auto。
+   * ⚠ 本字段是后加的：**读回来的老存档里它确实不存在**（类型说有、运行期是 undefined）。
+   * 读它一律经 `host/scroll.ts` 的 `shouldAutoScroll`（那里按「不是 manual 就是 auto」判），
+   * 别在别处写 `=== 'auto'` —— 那对每一份老存档都会静默判错。
+   */
+  scrollMode: ScrollMode
   /** 打字机出字速度（字 / 秒，@text_speed）；0 = 瞬显。 */
   textSpeed: number
   /** 每字淡入时长（ms，@text_fade）；0 = 无淡入。 */
@@ -34,6 +44,7 @@ export const emptyHost: HostState = {
   bg: null,
   bgm: null,
   stepMode: 'flow',
+  scrollMode: 'auto',
   textSpeed: DEFAULT_TEXT_SPEED,
   textFade: DEFAULT_TEXT_FADE,
   panels: {},
@@ -72,6 +83,10 @@ export function applyCommand(s: HostState, e: CommandEvent, resolve: ResolveAsse
       return { ...s, bgm: null }
     case 'step_mode':
       return { ...s, stepMode: e.args[0] === 'line' ? 'line' : 'flow' }
+    case 'scroll_mode':
+      // 非法档位回落默认、不产诊断（同 step_mode 的宽松兜底）：呈现设定写错了只是不生效，
+      // 不该阻断编译。
+      return { ...s, scrollMode: e.args[0] === 'manual' ? 'manual' : 'auto' }
     case 'text_speed':
       return { ...s, textSpeed: nonNeg(e.args[0], s.textSpeed) }
     case 'text_fade':

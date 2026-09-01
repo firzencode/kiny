@@ -14,6 +14,8 @@ import { readClipboardText } from '../clipboard'
 export interface EditorHandle {
   exec(cmd: 'cut' | 'copy' | 'paste' | 'selectAll'): void
   focus(): void
+  /** 当前选区文本；无选区返回空串。项目级搜索用它预填搜索框。 */
+  selectedText(): string
 }
 
 interface EditorPaneProps {
@@ -176,6 +178,12 @@ export const EditorPane = forwardRef<EditorHandle, EditorPaneProps>(function Edi
   useImperativeHandle(ref, () => ({
     focus() {
       viewRef.current?.focus()
+    },
+    selectedText() {
+      const view = viewRef.current
+      if (!view) return ''
+      const { from, to } = view.state.selection.main
+      return from === to ? '' : view.state.sliceDoc(from, to)
     },
     exec(cmd) {
       const view = viewRef.current

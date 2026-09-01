@@ -25,6 +25,7 @@ function setup(over: Partial<ComponentProps<typeof MenuBar>> = {}) {
     onSetTheme: vi.fn(),
     onToggleView: vi.fn(),
     onSyntaxRef: vi.fn(),
+    onSearchInFiles: vi.fn(),
     onThemeRef: vi.fn(),
     onAbout: vi.fn(),
     onReportIssue: vi.fn(),

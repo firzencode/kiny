@@ -1,23 +1,8 @@
-import { parse as acornParse } from 'acorn'
 import type { ProjectFile, ContentBlock, Knot, Divert } from '../../parser/ast'
 import type { Diagnostic, SymbolTable } from '../types'
 import { openingKnotName } from '../opening'
 import { visitBlockTree } from '../../parser/visit'
-import type { AstNode } from '../../js-ast'
-
-/** 表达式整体是否为单个字符串字面量；是则返回其值，否则 null（语法错也 null，交 js-syntax-error）。 */
-function stringLiteralValue(code: string): string | null {
-  let program: AstNode
-  try {
-    program = acornParse(`(${code})`, { ecmaVersion: 'latest' }) as AstNode
-  } catch {
-    return null
-  }
-  const stmt = program.body[0]
-  if (!stmt || stmt.type !== 'ExpressionStatement') return null
-  const e = stmt.expression
-  return e.type === 'Literal' && typeof e.value === 'string' ? e.value : null
-}
+import { stringLiteralValue } from '../literals'
 
 /** 跳转目标存在性 + 带参实参个数 + 非法进入带参节点子节点。 */
 export function checkDiverts(files: ProjectFile[], table: SymbolTable): Diagnostic[] {

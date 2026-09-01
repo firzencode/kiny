@@ -14,7 +14,27 @@ export interface Token {
 export interface NodeInfo {
   name: string
   line: number // 1-based
-  diverts: number // 节点体内 -> 的出现次数
+  diverts: number // 节点体内 -> 的出现次数（含其子节点体内的）
+}
+
+/**
+ * 大纲的一行：节点或子节点。
+ *
+ * 与 `NodeInfo` 分开而不是给它加字段——`parseNodes` 的三个消费方（大纲之外还有补全的
+ * 作用域判定、AI 的 `readNode` 切片）都建立在「相邻两项之间就是一个节点体」之上，
+ * 把子节点混进那份列表会让节点体在第一个子节点处被截断、作用域判定落到子节点名上。
+ */
+export interface OutlineItem {
+  name: string
+  kind: 'knot' | 'stitch'
+  /** 子节点的宿主节点名；节点自身为 null（没有上级节点的孤儿子节点亦为 null）。 */
+  parent: string | null
+  line: number // 1-based
+  /**
+   * 该行名下的 `->` 出现次数。节点算到下一个**节点**头为止（故含其子节点体内的），
+   * 子节点算到下一个任意头为止。两者答的都是「这一行底下一共几处跳转」。
+   */
+  diverts: number
 }
 
 const KEYWORD = /^(let|true|false|null|END)$/
@@ -121,15 +141,50 @@ export function tokenizeLine(raw: string): Token[] {
   return tail()
 }
 
-export function parseNodes(src: string): NodeInfo[] {
+/**
+ * 节点头 `=== 名 ===`：左右各**恰好** 3 个等号（引擎对 2 / 4 个当场报错），行首可有缩进
+ * （引擎是先 trim 整行再判的）。中段捕获后再按下面的 `knotName` 剥参数签名。
+ */
+const KNOT_HEAD_RE = /^\s*===\s*(.+?)\s*===\s*$/
+/** 子节点头 `= 名`：trim 后恰好一个等号打头（两个及以上是节点头的形状），名字非空。 */
+const STITCH_HEAD_RE = /^\s*=(?!=)\s*(\S.*?)\s*$/
+
+/**
+ * 节点头中段 → 节点名，剥掉参数签名。
+ *
+ * 口径与引擎的 `parseNameAndParams` 一致：有 `(` 且中段以 `)` 收尾时取 `(` 之前，否则整段
+ * 就是名字。**必须一致**——大纲显示的名字若与引擎的 `knot.name` 对不上，凡是「拿大纲上的
+ * 名字去符号表 / AST 里查」的功能都会静默落空（补全查不到该节点的局部变量、按名读节点报
+ * 「节点不存在」）。有属性测试逐份源码钉住两侧相同。
+ */
+function knotName(middle: string): string {
+  const paren = middle.indexOf('(')
+  return paren !== -1 && middle.endsWith(')') ? middle.slice(0, paren) : middle
+}
+
+/**
+ * 扫出大纲的全部行（节点 + 子节点）。行级、宽容：不引入解析器，作者敲一半时大纲不该消失。
+ */
+export function parseOutline(src: string): OutlineItem[] {
   const lines = src.split('\n')
-  const nodes: NodeInfo[] = []
+  const items: OutlineItem[] = []
+  let currentKnot: string | null = null
   lines.forEach((ln, i) => {
-    const m = ln.match(/^===\s*(.+?)\s*===\s*$/)
-    if (m) nodes.push({ name: m[1], line: i + 1, diverts: 0 })
+    const k = ln.match(KNOT_HEAD_RE)
+    if (k) {
+      currentKnot = knotName(k[1])
+      items.push({ name: currentKnot, kind: 'knot', parent: null, line: i + 1, diverts: 0 })
+      return
+    }
+    const st = ln.match(STITCH_HEAD_RE)
+    if (st) items.push({ name: st[1], kind: 'stitch', parent: currentKnot, line: i + 1, diverts: 0 })
   })
-  nodes.forEach((n, idx) => {
-    const end = idx + 1 < nodes.length ? nodes[idx + 1].line - 1 : lines.length
+  items.forEach((n, idx) => {
+    // 节点算到下一个**节点**头（故含其子节点）；子节点算到下一个任意头。
+    const next = n.kind === 'knot'
+      ? items.slice(idx + 1).find((x) => x.kind === 'knot')
+      : items[idx + 1]
+    const end = next ? next.line - 1 : lines.length
     let d = 0
     for (let k = n.line; k < end; k++) {
       const mm = lines[k].match(/->/g)
@@ -137,5 +192,15 @@ export function parseNodes(src: string): NodeInfo[] {
     }
     n.diverts = d
   })
-  return nodes
+  return items
+}
+
+/**
+ * 节点（不含子节点）。大纲之外的消费方用这一份：补全按它判断光标落在哪个节点里、
+ * AI 的 `readNode` 按相邻两项的行号切节点体——两者都要求「相邻两项之间就是一个节点体」。
+ */
+export function parseNodes(src: string): NodeInfo[] {
+  return parseOutline(src)
+    .filter((n) => n.kind === 'knot')
+    .map(({ name, line, diverts }) => ({ name, line, diverts }))
 }

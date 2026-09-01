@@ -179,6 +179,20 @@ describe('动作层 · 节点 / 文本', () => {
     await expect(runCommand(h.ctx, { name: 'readNode', path: 'main.kin', node: '无' })).rejects.toThrow(/节点不存在/)
   })
 
+  it('带参节点按引擎认得的名字列出 / 读取——签名不进名字，子节点也不截断节点体', async () => {
+    const src = ['=== 商店(cat, off) ===', '正文。', '= 货架', '-> END', '=== 街道 ===', '-> END'].join('\n')
+    const h = makeHarness({ [`${DIR}/带参.kin`]: src })
+    await loadProject(h)
+    const list = await runCommand(h.ctx, { name: 'listNodes', path: '带参.kin' })
+    // 子节点不进这份列表：readNode 靠相邻两项的行号切片，混进来会把节点体截断在「= 货架」处
+    expect(list.nodes.map((n) => n.name)).toEqual(['商店', '街道'])
+
+    const r = await runCommand(h.ctx, { name: 'readNode', path: '带参.kin', node: '商店' })
+    expect(r.line).toBe(1)
+    expect(r.source).toContain('= 货架')
+    expect(r.source).not.toContain('=== 街道 ===')
+  })
+
   it('replaceRange 替换区间、标脏，不写盘；越界抛错', async () => {
     const h = makeHarness()
     await loadProject(h)

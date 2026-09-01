@@ -157,6 +157,18 @@ describe('StoryLog', () => {
       expect(scroll).toHaveBeenCalled()
       scroll.mockRestore()
     })
+
+    it('autoScroll=false 时图片加载完不补滚，但仍通知宿主重算箭头', () => {
+      const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {})
+      const onContentGrow = vi.fn()
+      const { container } = render(<StoryLog entries={[IMG]} autoScroll={false} onContentGrow={onContentGrow} />)
+      scroll.mockClear()
+      onContentGrow.mockClear()
+      fireEvent.load(container.querySelector('img')!)
+      expect(scroll).not.toHaveBeenCalled()
+      expect(onContentGrow).toHaveBeenCalled()
+      scroll.mockRestore()
+    })
   })
 
   describe('@divider 正文分割线', () => {
@@ -188,8 +200,7 @@ describe('StoryLog', () => {
     })
 
     // 以下两条锁的是**推进链**而非渲染：只加渲染分支、忘了把 divider 纳入 latestContent 扫描与
-    // 立即上报，上面那些渲染用例照样全绿，而 flow 模式会在分割线处永久卡死。见
-    // docs/memory/log-entry-must-report-revealed.md。
+    // 立即上报，上面那些渲染用例照样全绿，而 flow 模式会在分割线处永久卡死。
     it('最新条目是分割线 → 立即上报一次 onLatestRevealed（否则 flow 永久卡死）', () => {
       const onLatestRevealed = vi.fn()
       render(<StoryLog entries={[DIV]} reveal={{ speed: 100, fade: 50, onLatestRevealed }} />)
@@ -212,5 +223,41 @@ describe('StoryLog', () => {
       )
       expect(onLatestRevealed).toHaveBeenCalledTimes(1)
     })
+  })
+})
+
+describe('滚动策略（@scroll_mode 的落地）', () => {
+  const line = (t: string): LogEntry => ({ kind: 'narration', spans: [{ text: t }] })
+
+  it('默认（autoScroll 缺省 = 真）：新内容进来滚到底', () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {})
+    const { rerender } = render(<StoryLog entries={[line('第一行。')]} />)
+    scroll.mockClear()
+    rerender(<StoryLog entries={[line('第一行。'), line('第二行。')]} />)
+    expect(scroll).toHaveBeenCalled()
+    scroll.mockRestore()
+  })
+
+  it('autoScroll=false：正文一行行长出来也一次不滚（视角归读者）', () => {
+    const scroll = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {})
+    const entries = [line('第一行。')]
+    const { rerender } = render(<StoryLog entries={entries} autoScroll={false} />)
+    scroll.mockClear()
+    for (let i = 2; i <= 5; i++) {
+      entries.push(line(`第 ${i} 行。`))
+      rerender(<StoryLog entries={[...entries]} autoScroll={false} />)
+    }
+    expect(scroll).not.toHaveBeenCalled()
+    scroll.mockRestore()
+  })
+
+  it('autoScroll=false 时每次内容增长仍通知宿主（箭头几何要跟着重算）', () => {
+    const onContentGrow = vi.fn()
+    const { rerender } = render(
+      <StoryLog entries={[line('第一行。')]} autoScroll={false} onContentGrow={onContentGrow} />,
+    )
+    onContentGrow.mockClear()
+    rerender(<StoryLog entries={[line('第一行。'), line('第二行。')]} autoScroll={false} onContentGrow={onContentGrow} />)
+    expect(onContentGrow).toHaveBeenCalled()
   })
 })

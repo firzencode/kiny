@@ -7,6 +7,10 @@ interface DraftInputProps {
   disabled?: boolean
   /** 提交（失焦 / 回车）时调用；打字过程中**不**调用。 */
   onCommit: (next: string) => void
+  /** 空值时的占位文字（可选）。 */
+  placeholder?: string
+  /** 无可见 label 时的可访问名（可选）。 */
+  ariaLabel?: string
 }
 
 /**
@@ -26,7 +30,7 @@ interface DraftInputProps {
  * 那条常用路径不受影响，仍是即时的）。提交前外部值变了（切文件、AI 改写、套预置）则丢弃
  * 草稿跟上外部。Esc 放弃本次编辑。
  */
-export function DraftInput({ id, value, disabled, onCommit }: DraftInputProps) {
+export function DraftInput({ id, value, disabled, onCommit, placeholder, ariaLabel }: DraftInputProps) {
   const [draft, setDraft] = useState(value)
   const focusedRef = useRef(false)
 
@@ -46,6 +50,8 @@ export function DraftInput({ id, value, disabled, onCommit }: DraftInputProps) {
       type="text"
       value={draft}
       disabled={disabled}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
       onChange={(e) => setDraft(e.target.value)}
       onFocus={() => { focusedRef.current = true }}
       onBlur={() => { focusedRef.current = false; commit() }}

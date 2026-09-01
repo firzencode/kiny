@@ -28,7 +28,7 @@ function setup(initial: string) {
 
 /** 改一个名字输入框的值并提交（DraftInput 是失焦才提交）。 */
 async function rename(index: number, next: string) {
-  const inputs = screen.getAllByRole('textbox')
+  const inputs = screen.getAllByRole('textbox', { name: '角色名' })
   const el = inputs[index]!
   await userEvent.clear(el)
   await userEvent.type(el, next)
@@ -38,7 +38,7 @@ async function rename(index: number, next: string) {
 describe('CharacterEditor', () => {
   it('正常 JSON 渲染出对应行数与名字', () => {
     setup('{"甲":{},"乙":{"color":"#7fb3d5"}}')
-    const inputs = screen.getAllByRole('textbox')
+    const inputs = screen.getAllByRole('textbox', { name: '角色名' })
     expect(inputs.map((el) => (el as HTMLInputElement).value)).toEqual(['甲', '乙'])
   })
 
@@ -143,5 +143,69 @@ describe('CharacterEditor', () => {
     expect(screen.getAllByRole('textbox')[0]).toBeDisabled()
     expect(screen.getByRole('button', { name: /添加角色/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: '删除甲' })).toBeDisabled()
+  })
+})
+
+describe('CharacterEditor 的简称与作品级选项', () => {
+  /** 改一个简称输入框的值并提交。 */
+  async function setAbbr(index: number, next: string) {
+    const el = screen.getAllByRole('textbox', { name: /的简称$/ })[index]!
+    await userEvent.clear(el)
+    await userEvent.type(el, next)
+    await userEvent.tab()
+  }
+
+  it('每行都有简称输入框，读出文件里的值', () => {
+    setup('{"大虎":{"abbr":"DH"},"阿黎娅":{}}')
+    const abbrs = screen.getAllByRole('textbox', { name: /的简称$/ })
+    expect(abbrs.map((el) => (el as HTMLInputElement).value)).toEqual(['DH', ''])
+  })
+
+  it('填简称后 onChange 收到带 abbr 的新 JSON', async () => {
+    const { onChange } = setup('{"大虎":{}}')
+    await setAbbr(0, 'DH')
+    expect(onChange).toHaveBeenLastCalledWith('{\n  "大虎": {\n    "abbr": "DH"\n  }\n}\n')
+  })
+
+  it('勾「不显示角色名」写出两层形状，取消勾回到扁平形状', async () => {
+    const { onChange } = setup('{"大虎":{}}')
+    const box = screen.getByRole('checkbox', { name: /不显示角色名/ })
+    await userEvent.click(box)
+    expect(onChange).toHaveBeenLastCalledWith(
+      '{\n  "options": {\n    "showNames": false\n  },\n  "characters": {\n    "大虎": {}\n  }\n}\n',
+    )
+    await userEvent.click(screen.getByRole('checkbox', { name: /不显示角色名/ }))
+    expect(onChange).toHaveBeenLastCalledWith('{\n  "大虎": {}\n}\n')
+  })
+
+  it('两层形状的文件打得开，勾选框反映文件里的 showNames', () => {
+    setup('{"options":{"showNames":false},"characters":{"大虎":{"abbr":"DH"}}}')
+    expect(screen.getByRole('checkbox', { name: /不显示角色名/ })).toBeChecked()
+    expect(screen.getAllByRole('textbox', { name: '角色名' })[0]).toHaveValue('大虎')
+  })
+
+  it('简称与另一个角色的全名相同 → 就地提示（全名优先）', async () => {
+    setup('{"林":{},"大虎":{}}')
+    await setAbbr(1, '林')
+    expect(await screen.findByText(/全名优先/)).toBeInTheDocument()
+  })
+
+  it('两行撞同一简称 → 靠后那行提示', async () => {
+    setup('{"大虎":{"abbr":"DH"},"东海":{}}')
+    await setAbbr(1, 'DH')
+    expect(await screen.findByText(/靠前的那个生效/)).toBeInTheDocument()
+  })
+
+  it('简称撞内置富文本标签名 → 就地提示', async () => {
+    setup('{"大虎":{}}')
+    await setAbbr(0, 'b')
+    expect(await screen.findByText(/没闭合/)).toBeInTheDocument()
+  })
+
+  it('角色名用保留名 characters → 拒收并提示（会把整份文件判成两层形状）', async () => {
+    const { onChange } = setup('{"大虎":{}}')
+    await rename(0, 'characters')
+    expect(await screen.findByText(/保留名/)).toBeInTheDocument()
+    expect(onChange).not.toHaveBeenCalled()
   })
 })

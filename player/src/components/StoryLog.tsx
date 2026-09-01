@@ -20,7 +20,11 @@ export interface RevealBinding {
    * 两档都拦下点击，`'click'` 转为续段并亮推进提示三角，`'timed'` 拦下后丢弃、三角不亮。
    */
   onAwaitingPause?: (waiting: AwaitKind) => void
-  /** line 模式已显示完、等读者点击出下一行——Player 据此显示底部推进提示三角。 */
+  /**
+   * 正在等读者点击——Player 据此显示底部推进提示三角（并让滚动提示箭头让位）。
+   * 两种来源：line 模式整行已显示完、等点击出下一行；**以及句中点击档 `<pause>` 停在标记处
+   * （这一种与 stepMode 无关，flow 下同样会亮）**。别把它当成「line 模式专用」。
+   */
   awaitingClick?: boolean
   /**
    * 宿主要求这一行**立即完成、不做任何等待**：整行瞬显，句中 `<pause>` 两档一并跳过。
@@ -32,15 +36,28 @@ export interface RevealBinding {
   instant?: boolean
 }
 
-/** 叙事流：逐条渲染 LogEntry，新内容进来自动滚到底。传 reveal 时最新一行走打字机揭示。 */
-export function StoryLog({ entries, reveal }: { entries: LogEntry[]; reveal?: RevealBinding }) {
+/**
+ * 叙事流：逐条渲染 LogEntry。传 reveal 时最新一行走打字机揭示。
+ *
+ * `autoScroll`（默认真）为假时**一次也不主动滚**——`@scroll_mode("manual")` 的落地：视角归读者。
+ * 判据不在本组件里算（宿主传进来，唯一真相源是 `host/scroll.ts` 的 `shouldAutoScroll`）。
+ * `onContentGrow` 是给宿主的「内容长了 / 图加载完了」通知，用于重算提示箭头的几何——
+ * 与滚不滚无关，两态都发。
+ */
+export function StoryLog({ entries, reveal, autoScroll = true, onContentGrow }: {
+  entries: LogEntry[]
+  reveal?: RevealBinding
+  autoScroll?: boolean
+  onContentGrow?: () => void
+}) {
   const endRef = useRef<HTMLDivElement>(null)
-  const scrollToEnd = useCallback(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [])
+  const grew = useCallback(() => {
+    if (autoScroll) endRef.current?.scrollIntoView({ behavior: 'smooth' })
+    onContentGrow?.()
+  }, [autoScroll, onContentGrow])
   useEffect(() => {
-    scrollToEnd()
-  }, [entries.length, scrollToEnd])
+    grew()
+  }, [entries.length, grew])
 
   // 最新一条**内容**（narration / image / divider）的下标（其后可能跟 end 标记）。
   // narration 走打字机揭示；image 与 divider 无揭示过程，但仍须占住这个位置——否则它上面那条
@@ -87,7 +104,7 @@ export function StoryLog({ entries, reveal }: { entries: LogEntry[]; reveal?: Re
             reveal={reveal && i === latestContent ? reveal : undefined}
           />
         ) : e.kind === 'image' ? (
-          <Illustration key={i} entry={e} onLoad={scrollToEnd} />
+          <Illustration key={i} entry={e} onLoad={grew} />
         ) : e.kind === 'divider' ? (
           <Divider key={i} entry={e} />
         ) : (
@@ -102,7 +119,8 @@ export function StoryLog({ entries, reveal }: { entries: LogEntry[]; reveal?: Re
 /**
  * 正文插图。基线 class `kin-illustration` 恒在（作品 css 的统一挂载点），作者类名只作追加覆盖。
  * 加载失败降级交给原生 `alt` 行为（浏览器自行显示替代文字），不监听 onerror、不做占位框。
- * `onLoad` 补一次滚到底：图片渲染时高度为 0、加载完成才撑开，不补滚会把正文顶出视野。
+ * `onLoad` 走与「正文长了一行」同一个入口：`auto` 下补一次滚到底（图片渲染时高度为 0、
+ * 加载完成才撑开，不补滚会把正文顶出视野），`manual` 下只重算箭头、不动视角。
  */
 function Illustration({ entry, onLoad }: { entry: Extract<LogEntry, { kind: 'image' }>; onLoad: () => void }) {
   const cls = entry.cls ? `kin-illustration ${spanClassName([entry.cls])}` : 'kin-illustration'

@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { tokenizeLine, parseNodes } from './kin'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { parse } from '@kiny/engine'
+import { tokenizeLine, parseNodes, parseOutline, type OutlineItem } from './kin'
 
 /** 取某 class 的全部 token 文本，便于断言「某语义被识别」而不绑死 token 序列。 */
 const pick = (line: string, cls: string) =>
@@ -131,5 +134,111 @@ describe('parseNodes —— 节点导航', () => {
 
   it('无节点 → 空数组', () => {
     expect(parseNodes('只有正文，没有节点。')).toEqual([])
+  })
+})
+
+describe('parseNodes —— 名字与引擎同口径', () => {
+  it('带参节点剥掉参数签名（引擎的 knot.name 里没有签名）', () => {
+    const ns = parseNodes('=== 开场(n) ===\n-> END\n=== 商店(category, discount) ===\n-> END\n')
+    expect(ns.map((n) => n.name)).toEqual(['开场', '商店'])
+  })
+
+  it('空参数列表也剥', () => {
+    expect(parseNodes('=== 开场() ===\n').map((n) => n.name)).toEqual(['开场'])
+  })
+
+  it('名字里带括号但不构成参数列表的不剥（不以 ) 收尾）', () => {
+    expect(parseNodes('=== 开场(未闭合 ===\n').map((n) => n.name)).toEqual(['开场(未闭合'])
+  })
+
+  it('节点头允许行首缩进（引擎是先 trim 再判的）', () => {
+    expect(parseNodes('  === 开场 ===  \n').map((n) => n.name)).toEqual(['开场'])
+  })
+
+  it('子节点不进 parseNodes——它的消费方（补全的作用域判定、AI 的 readNode 切片）只认节点', () => {
+    const ns = parseNodes('=== 开场 ===\n= 子一\n-> END\n=== 末 ===\n-> END\n')
+    expect(ns.map((n) => n.name)).toEqual(['开场', '末'])
+    // readNode 靠相邻两项的行号切节点体：子节点混进来会把节点体截断在第一个子节点处
+    expect(ns.map((n) => n.line)).toEqual([1, 4])
+  })
+})
+
+describe('parseOutline —— 大纲（节点 + 子节点）', () => {
+  const SRC = [
+    '=== 开场(n) ===',
+    '正文。',
+    '-> 子一',
+    '= 子一',
+    '-> 子二',
+    '=子二',            // 引擎允许 = 后不带空格
+    '-> END',
+    '=== 末 ===',
+    '-> END',
+  ].join('\n')
+
+  it('节点与子节点都列出，带 kind / parent / 行号', () => {
+    expect(parseOutline(SRC)).toEqual<OutlineItem[]>([
+      { name: '开场', kind: 'knot', parent: null, line: 1, diverts: 3 },
+      { name: '子一', kind: 'stitch', parent: '开场', line: 4, diverts: 1 },
+      { name: '子二', kind: 'stitch', parent: '开场', line: 6, diverts: 1 },
+      { name: '末', kind: 'knot', parent: null, line: 8, diverts: 1 },
+    ])
+  })
+
+  it('节点的跳转数含其子节点（这一行答的是「这个节点底下一共几处跳转」）', () => {
+    const knot = parseOutline(SRC).find((n) => n.name === '开场')!
+    expect(knot.diverts).toBe(3)
+  })
+
+  it('parseNodes 恰是 parseOutline 里的节点部分——两者不可能漂移', () => {
+    expect(parseNodes(SRC)).toEqual(
+      parseOutline(SRC).filter((n) => n.kind === 'knot').map(({ name, line, diverts }) => ({ name, line, diverts })),
+    )
+  })
+
+  it('没有任何节点时子节点仍列出（宽容扫描，作者敲一半时大纲不该消失）', () => {
+    expect(parseOutline('= 孤儿\n')).toEqual<OutlineItem[]>([
+      { name: '孤儿', kind: 'stitch', parent: null, line: 1, diverts: 0 },
+    ])
+  })
+
+  it('== 两个等号既不是节点也不是子节点（引擎会当场报错）', () => {
+    expect(parseOutline('== 不是 ==\n')).toEqual([])
+  })
+})
+
+describe('parseOutline —— 与引擎取名一致（属性测试）', () => {
+  /**
+   * 大纲的名字必须与引擎 AST 里的名字逐字相同，否则「按大纲上的名字去 AST 里查」的
+   * 功能一律落空。这条断言把两边钉在一起：任一侧改了取名口径都会当场红。
+   */
+  const CASES: string[] = [
+    // 真实作品，只覆盖最平凡的情形（11 个普通节点、0 子节点、0 带参节点）——
+    // 它验的是「真实排版下不出岔子」，带参与子节点的判别力全靠下面这组手写用例。
+    // vitest 的 cwd 恒为 editor/（package 根），故按仓库布局取同级 samples/。
+    readFileSync(resolve(process.cwd(), '../samples/雾港之夜/main.kin'), 'utf8'),
+    '=== 开场(n) ===\n-> END\n',
+    '=== 商店(category, discount) ===\n-> END\n',
+    '=== 开场() ===\n-> END\n',
+    '  === 缩进 ===  \n-> END\n',
+    '=== 父 ===\n-> 子\n= 子\n-> END\n=子二\n-> END\n',
+    '=== 名.带点 ===\n-> END\n',
+    '=== 开场 ===\n-> END\n',
+    // 带参 + 子节点同时出现，且子节点写法两种都用上
+    '=== 商店(cat, off) ===\n-> 货架\n= 货架\n-> 柜台\n=柜台\n-> END\n=== 街道 ===\n-> END\n',
+    // 首个节点之前有开场白（preamble），节点头前后带多余空白
+    '~ let x = 0\n正文。\n-> 开场\n   === 开场(n) ===   \n-> END\n',
+    // 子节点名里带括号但不构成签名（引擎不对子节点做签名解析，整段都是名字）
+    '=== 父 ===\n-> 子(x)\n= 子(x)\n-> END\n',
+  ]
+
+  it.each(CASES.map((src, i) => [i, src] as const))('第 %i 份源码的名字序列两侧一致', (_i, src) => {
+    const file = parse(src, 'main.kin')
+    const fromEngine = file.knots.flatMap((k) => [
+      { name: k.name, kind: 'knot' as const },
+      ...k.stitches.map((s) => ({ name: s.name, kind: 'stitch' as const })),
+    ])
+    const fromOutline = parseOutline(src).map(({ name, kind }) => ({ name, kind }))
+    expect(fromOutline).toEqual(fromEngine)
   })
 })

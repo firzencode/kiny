@@ -2,7 +2,10 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { slotColor, slotHexApprox } from '@kiny/player'
 import { DraftInput } from './DraftInput'
 import { toHexColor } from '../theme/fields'
-import { parseRows, formatRows, nameIssue, canCommit, type CharacterRow } from '../characters/model'
+import {
+  parseRows, formatRows, nameIssue, abbrIssue, canCommit, DEFAULT_OPTIONS,
+  type CharacterRow, type CharacterOptions,
+} from '../characters/model'
 
 interface CharacterEditorProps {
   /** 当前 `characters.json` 缓冲全文（唯一真相）。 */
@@ -35,6 +38,7 @@ export function CharacterEditor({ source, onChange, readOnly = false, rawEditor 
   const [rejected, setRejected] = useState<{ index: number; name: string; message: string } | null>(null)
   const parsed = useMemo(() => parseRows(source), [source])
   const rows = parsed.ok ? parsed.rows : []
+  const options = parsed.ok ? parsed.options : DEFAULT_OPTIONS
   /**
    * 文件里**已有**的不合法角色名（`parseRows` 只管 JSON 形状、不管名字，这类名字只可能是
    * 作者手写 JSON 时留下的）。这些角色不会生效，页面上要说清楚——但不锁死编辑，作者正是
@@ -50,9 +54,9 @@ export function CharacterEditor({ source, onChange, readOnly = false, rawEditor 
    * 名字有 error 级问题时绝不写：重名两行会折成一条、纯数字名会打乱键顺序。但**不能静默
    * return**——文件里有两个坏名字时，作者改好其中一个也仍然写不回去，看到的只是按钮没反应。
    */
-  const commit = (next: CharacterRow[]): boolean => {
+  const commit = (next: CharacterRow[], nextOptions: CharacterOptions = options): boolean => {
     if (!canCommit(next)) return false
-    const text = formatRows(next)
+    const text = formatRows(next, nextOptions)
     if (text !== source) onChange(text)
     return true
   }
@@ -78,11 +82,13 @@ export function CharacterEditor({ source, onChange, readOnly = false, rawEditor 
     setRejected(null) // 行位置变了，旧的「第 i 行被拒收」提示会挂错行
     commit(next)
   }
+  /** 作品级：台词标记显不显示。GUI 上是反面（「不显示角色名」），文件里是正向的 showNames。 */
+  const setHideNames = (hide: boolean) => commit(rows, { ...options, showNames: !hide })
   const addRow = () => {
     // 名字必须当场就合法（空名字是 error、会被 canCommit 拦下），故给一个不重复的占位名。
     let n = rows.length + 1
     while (rows.some((r) => r.name === `角色${n}`)) n += 1
-    commit([...rows, { name: `角色${n}`, color: '' }])
+    commit([...rows, { name: `角色${n}`, color: '', abbr: '' }])
   }
 
   return (
@@ -107,9 +113,19 @@ export function CharacterEditor({ source, onChange, readOnly = false, rawEditor 
               <section className="theme-group">
                 <h3 className="theme-group-title">角色</h3>
                 <p className="theme-preset-hint">
-                  声明过的名字才会着色。正文里写 <code>&lt;名字&gt; 台词</code> 或 <code>名字：台词</code> 都行，
-                  标记原样显示。颜色留空 = 按下面的顺序自动分配，换主题也自动保持可读。
+                  声明过的名字才会着色。正文里写 <code>&lt;名字&gt; 台词</code> 或 <code>名字：台词</code> 都行。
+                  颜色留空 = 按下面的顺序自动分配，换主题也自动保持可读。
+                  填了<b>简称</b>就能用简称标注（<code>&lt;DH&gt; 台词</code>），读者看到的仍是全名。
                 </p>
+                <label className="theme-row character-option">
+                  <input
+                    type="checkbox"
+                    checked={!options.showNames}
+                    disabled={readOnly}
+                    onChange={(e) => setHideNames(e.target.checked)}
+                  />
+                  <span>不显示角色名（读者只看到彩色台词，标记不出现）</span>
+                </label>
                 {rows.length === 0 && <p className="theme-hint">还没有角色。点下面的「添加角色」开始。</p>}
                 {badNames.length > 0 && (
                   <p className="theme-unparsable" role="alert">
@@ -127,6 +143,7 @@ export function CharacterEditor({ source, onChange, readOnly = false, rawEditor 
                     last={i === rows.length - 1}
                     rejected={rejected?.index === i ? rejected : null}
                     onSetName={(name) => setName(i, name)}
+                    onSetAbbr={(abbr) => replaceAt(i, { abbr: abbr.trim() })}
                     onSetColor={(color) => replaceAt(i, { color })}
                     onMove={(d) => move(i, d)}
                     onDelete={() => commit(rows.filter((_, j) => j !== i))}
@@ -147,7 +164,7 @@ export function CharacterEditor({ source, onChange, readOnly = false, rawEditor 
 }
 
 function CharacterRowView({
-  row, index, rows, disabled, first, last, rejected, onSetName, onSetColor, onMove, onDelete,
+  row, index, rows, disabled, first, last, rejected, onSetName, onSetAbbr, onSetColor, onMove, onDelete,
 }: {
   row: CharacterRow
   index: number
@@ -158,12 +175,14 @@ function CharacterRowView({
   /** 本行最近一次被拒收的改名（若有）——文件里没有它，只能从这里显示。 */
   rejected: { name: string; message: string } | null
   onSetName: (name: string) => void
+  onSetAbbr: (abbr: string) => void
   onSetColor: (color: string) => void
   onMove: (delta: number) => void
   onDelete: () => void
 }) {
   const id = `character-${index}`
   const issue = nameIssue(row.name, rows, index)
+  const abbrProblem = abbrIssue(row.abbr, rows, index)
   const auto = row.color === ''
   // 自动色用**这一行的下标**算，与播放端同一张色相槽表（`slotColor` 从 player 导出，不抄第二份）。
   const shown = auto ? slotColor(index) : row.color
@@ -174,7 +193,10 @@ function CharacterRowView({
   return (
     <div className="theme-row character-row">
       <span className="character-swatch" aria-hidden="true" style={{ background: shown }} />
-      <DraftInput id={id} value={row.name} disabled={disabled} onCommit={onSetName} />
+      <DraftInput id={id} value={row.name} disabled={disabled} onCommit={onSetName}
+        ariaLabel="角色名" />
+      <DraftInput id={`${id}-abbr`} value={row.abbr} disabled={disabled} onCommit={onSetAbbr}
+        placeholder="简称" ariaLabel={`${row.name}的简称`} />
       <span className="theme-control">
         {auto ? (
           <>
@@ -205,6 +227,8 @@ function CharacterRowView({
       ) : issue ? (
         <p className="theme-hint" role="status">{issue.message}</p>
       ) : null}
+      {/* 简称的问题一律是警告（写回不丢东西，只是那个简称不生效），与名字的问题分开显示。 */}
+      {abbrProblem && <p className="theme-hint" role="status">{abbrProblem.message}</p>}
     </div>
   )
 }

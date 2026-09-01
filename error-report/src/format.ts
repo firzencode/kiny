@@ -1,7 +1,7 @@
 import { getErrorEntries, type ErrorEntry } from './errorLog'
 import { getReportMeta, osLabel } from './meta'
 
-/** GitHub 新建 issue 端点（开源镜像仓）。 */
+/** 项目仓库的新建 issue 端点。 */
 export const GITHUB_NEW_ISSUE_URL = 'https://github.com/firzencode/kiny/issues/new'
 /** 腾讯文档错误反馈问卷（大陆友好、无需账号；附录 A）。 */
 export const FEEDBACK_FORM_URL = 'https://docs.qq.com/form/page/DR2htdnJOamNETFpK'

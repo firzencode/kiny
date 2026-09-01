@@ -117,3 +117,72 @@ describe('PreviewPane', () => {
     expect(onContentClick).toHaveBeenCalled()
   })
 })
+
+/**
+ * 预览区的滚到底：两条路径共用一个 effect，判据不同（见 PreviewPane 的注释）。
+ * jsdom 不做布局，`scrollHeight` 恒 0，故这里给容器**注入**一个高度，验的是接线而非真实布局。
+ */
+describe('PreviewPane 的滚到底与 @scroll_mode', () => {
+  const manualHost = { ...emptyHost, scrollMode: 'manual' as const }
+  const longer = (host: typeof emptyHost): PlayState => ({
+    ...atChoice, host,
+    log: [{ kind: 'narration', spans: [{ text: '开场。' }] }, { kind: 'narration', spans: [{ text: '又一行。' }] }],
+  })
+  const stubHeight = (container: HTMLElement) => {
+    const el = container.querySelector<HTMLElement>('.player-content')!
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, value: 999 })
+    el.scrollTop = 0
+    return el
+  }
+  const REVEAL = { speed: 0, fade: 0 }
+
+  it('播放路径（reveal 有值）+ manual：正文长出来不滚——作者在预览里试 manual 要看得见效果', () => {
+    const { container, rerender } = render(
+      <PreviewPane play={{ ...atChoice, host: manualHost }} stale={false} seed={1} onChoose={vi.fn()} onSubmitInput={vi.fn()} onRestart={vi.fn()} onBack={vi.fn()} canGoBack={false} reveal={REVEAL} />,
+    )
+    const el = stubHeight(container)
+    rerender(
+      <PreviewPane play={longer(manualHost)} stale={false} seed={1} onChoose={vi.fn()} onSubmitInput={vi.fn()} onRestart={vi.fn()} onBack={vi.fn()} canGoBack={false} reveal={REVEAL} />,
+    )
+    expect(el.scrollTop).toBe(0)
+  })
+
+  it('播放路径 + auto（默认）：照旧滚到底', () => {
+    const { container, rerender } = render(
+      <PreviewPane play={atChoice} stale={false} seed={1} onChoose={vi.fn()} onSubmitInput={vi.fn()} onRestart={vi.fn()} onBack={vi.fn()} canGoBack={false} reveal={REVEAL} />,
+    )
+    const el = stubHeight(container)
+    rerender(
+      <PreviewPane play={longer(emptyHost)} stale={false} seed={1} onChoose={vi.fn()} onSubmitInput={vi.fn()} onRestart={vi.fn()} onBack={vi.fn()} canGoBack={false} reveal={REVEAL} />,
+    )
+    expect(el.scrollTop).toBe(999)
+  })
+
+  it('抵达结局那一批（log 追加 end 标记 + reveal 同批掉成 undefined）manual 下仍不滚', () => {
+    // 这一批里 `pauseState` 往 log 追加 {kind:'end'}、usePreviewPlayback 同时 setActive(false)，
+    // 只看当次渲染的 reveal 会把它误判成「编辑重算」，把视角拽到读者最该看见的那一屏之外。
+    const { container, rerender } = render(
+      <PreviewPane play={{ ...atChoice, host: manualHost }} stale={false} seed={1} onChoose={vi.fn()} onSubmitInput={vi.fn()} onRestart={vi.fn()} onBack={vi.fn()} canGoBack={false} reveal={REVEAL} />,
+    )
+    const el = stubHeight(container)
+    const ended: PlayState = {
+      ...atChoice, host: manualHost, choices: [], ended: true,
+      log: [{ kind: 'narration', spans: [{ text: '开场。' }] }, { kind: 'end' }],
+    }
+    rerender(
+      <PreviewPane play={ended} stale={false} seed={1} onChoose={vi.fn()} onSubmitInput={vi.fn()} onRestart={vi.fn()} onBack={vi.fn()} canGoBack={false} />,
+    )
+    expect(el.scrollTop).toBe(0)
+  })
+
+  it('编辑重算路径（reveal 为 undefined）即便作品设了 manual 也滚到底——那是「刚写完一行、想看见它」', () => {
+    const { container, rerender } = render(
+      <PreviewPane play={{ ...atChoice, host: manualHost }} stale={false} seed={1} onChoose={vi.fn()} onSubmitInput={vi.fn()} onRestart={vi.fn()} onBack={vi.fn()} canGoBack={false} />,
+    )
+    const el = stubHeight(container)
+    rerender(
+      <PreviewPane play={longer(manualHost)} stale={false} seed={1} onChoose={vi.fn()} onSubmitInput={vi.fn()} onRestart={vi.fn()} onBack={vi.fn()} canGoBack={false} />,
+    )
+    expect(el.scrollTop).toBe(999)
+  })
+})

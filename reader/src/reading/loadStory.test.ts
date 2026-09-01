@@ -122,7 +122,7 @@ describe('loadStory', () => {
 
     const out = await loadStory('/lib/f', 1)
     expect(out.ok).toBe(true)
-    if (out.ok) expect(out.characters.get('阿黎娅')).toBe('#7fb3d5')
+    if (out.ok) expect(out.characters.byName.get('阿黎娅')?.color).toBe('#7fb3d5')
   })
 
   it('无 characters.json / 读失败 → 空表，故事照常加载', async () => {
@@ -136,7 +136,7 @@ describe('loadStory', () => {
       throw new Error('unexpected ' + p)
     })
     const none = await loadStory('/lib/g', 1)
-    expect(none.ok && none.characters.size).toBe(0)
+    expect(none.ok && none.characters.byName.size).toBe(0)
     // 文件在、但读不出来（权限 / 编码）：同样降级为不着色，不阻断阅读。
     expect(readTextFile.mock.calls.every((c) => !String(c[0]).endsWith('characters.json'))).toBe(true)
 
@@ -152,7 +152,7 @@ describe('loadStory', () => {
     })
     const unreadable = await loadStory('/lib/h', 1)
     expect(unreadable.ok).toBe(true)
-    if (unreadable.ok) expect(unreadable.characters.size).toBe(0)
+    if (unreadable.ok) expect(unreadable.characters.byName.size).toBe(0)
   })
 
   it('根缺 manifest（无 .kiw 无 kiny.json）→ 报错', async () => {

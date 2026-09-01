@@ -412,8 +412,8 @@ describe('RevealingLine（打字机逐字揭示）', () => {
 
   // 两态一致的**结构性护栏**：揭示中走 toCells 的 br 单元、定格后走 RichText，两条路径各自
   // 渲染换行，本用例锁住产出的 <br> 数量相同，任一路径漏掉 break 即红。
-  // ⚠ 这不覆盖 T113 done-when 里「空白两态一致」那半——那半是 CSS（white-space: pre-wrap），
-  // jsdom 不解析样式表，只能靠人工冒烟。详见 docs/memory/player-two-render-paths-whitespace.md。
+  // ⚠ 这不覆盖「空白在两态一致」那半——那半靠 CSS（white-space: pre-wrap）实现，
+  // jsdom 不解析样式表，自动化测不到，只能靠人工冒烟。
   it('换行在揭示中与定格后一致：<br> 数量不因定格而变', () => {
     const spans: RichSpan[] = [{ text: '上' }, { kind: 'break' }, { text: '下' }]
     const { container } = render(<RevealingLine spans={spans} speed={SPEED} fade={200} />)

@@ -32,8 +32,8 @@ function colorizeCached(spans: RichSpan[], table: CharacterTable): RichSpan[] {
 }
 
 /**
- * 对播放态的三处 spans（正文 / 选项 / 固定栏）统一过一遍着色——现有富文本标签本就三处通吃，
- * 角色色不该只作用于正文。对话式选项（`<克里斯托弗> 那我跟你走`）因此也能着色。
+ * 对播放态的三处 spans（正文 / 选项 / 固定栏）统一过一遍着色与标记改写——现有富文本标签本就
+ * 三处通吃，角色设定不该只作用于正文。对话式选项（`<克里斯托弗> 那我跟你走`）因此也一致。
  *
  * **必须在渲染入口做、不能做在 `RichText` 里**：最新一行走 `RevealingLine` 逐字揭示、绕开
  * `RichText`，只改后者会让正在打字的那行不着色、打完才跳成彩色。
@@ -41,7 +41,7 @@ function colorizeCached(spans: RichSpan[], table: CharacterTable): RichSpan[] {
  * 无角色声明时原样返回同一批引用，避免制造无谓的重渲染。
  */
 export function applyCharactersToView(state: PlayState, table: CharacterTable): CharacterView {
-  if (table.size === 0) {
+  if (table.byName.size === 0) {
     return { log: state.log, choices: state.choices, panels: state.host.panels }
   }
   const t = (spans: RichSpan[]) => colorizeCached(spans, table)

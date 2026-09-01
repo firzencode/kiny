@@ -1,14 +1,17 @@
 {
   "name": "kiny",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "private": true,
+  "engines": {
+    "node": ">=24"
+  },
   "description": "Kiny — 受 Ink 启发的互动叙事 DSL 生态（engine / player / viewer / editor）。子项目各自自包含构建，本文件只做跨子项目的顺序编排，不使用 npm workspaces。",
   "scripts": {
     "install:all": "npm --prefix engine install && npm --prefix player install && npm --prefix error-report install && npm --prefix viewer install && npm --prefix editor install && npm --prefix reader install && npm --prefix shelf install",
     "build:engine": "npm --prefix engine run build",
     "build:player": "npm --prefix player run build",
     "build:error-report": "npm --prefix error-report run build",
-    "build:core": "npm run build:engine && npm run build:player && npm run build:error-report",
+    "build:core": "node scripts/public/check-prereqs.mjs engine player error-report && npm run build:engine && npm run build:player && npm run build:error-report",
     "build:viewer": "npm run build:core && npm --prefix viewer run build",
     "build:editor": "npm run build:core && npm --prefix editor run build",
     "build:reader": "npm run build:core && npm --prefix reader run build",
@@ -23,15 +26,17 @@
     "test:shelf": "npm --prefix shelf test",
     "test": "npm run test:engine && npm run test:player && npm run test:error-report && npm run test:viewer && npm run test:editor && npm run test:reader && npm run test:shelf",
     "typecheck": "npm --prefix engine run typecheck && npm --prefix player run typecheck && npm --prefix error-report run typecheck && npm --prefix viewer run typecheck && npm --prefix editor run typecheck && npm --prefix reader run typecheck && npm --prefix shelf run typecheck",
-    "dev:viewer": "npm run build:core && npm --prefix viewer run dev",
-    "dev:shelf": "npm run build:core && npm --prefix shelf run dev",
-    "dev:editor": "npm run build:core && npm --prefix editor run tauri dev",
-    "dev:reader": "npm run build:core && npm --prefix reader run tauri dev",
-    "dev:reader:android": "npm run build:core && npm --prefix reader run tauri:android",
-    "tauri:build": "npm run build:core && npm --prefix editor run tauri build",
-    "tauri:build:reader": "npm run build:core && npm --prefix reader run tauri build",
-    "tauri:build:reader:android": "npm run build:core && npm --prefix reader run tauri:android:build",
+    "dev:viewer": "node scripts/public/check-prereqs.mjs viewer && npm run build:core && npm --prefix viewer run dev",
+    "dev:shelf": "node scripts/public/check-prereqs.mjs shelf && npm run build:core && npm --prefix shelf run dev",
+    "dev:editor": "node scripts/public/check-prereqs.mjs --rust editor && npm run build:core && npm --prefix editor run tauri dev",
+    "dev:reader": "node scripts/public/check-prereqs.mjs --rust reader && npm run build:core && npm --prefix reader run tauri dev",
+    "dev:reader:android": "node scripts/public/check-prereqs.mjs --rust reader && npm run build:core && npm --prefix reader run tauri:android",
+    "tauri:build": "node scripts/public/check-prereqs.mjs --rust editor && npm run build:core && npm --prefix editor run tauri build",
+    "tauri:build:reader": "node scripts/public/check-prereqs.mjs --rust reader && npm run build:core && npm --prefix reader run tauri build",
+    "tauri:build:reader:android": "node scripts/public/check-prereqs.mjs --rust reader && npm run build:core && npm --prefix reader run tauri:android:build",
     "release:win": "node scripts/public/build-release.mjs",
-    "play": "npm --prefix engine run play"
+    "release:macos": "node scripts/public/build-macos-release.mjs",
+    "play": "npm --prefix engine run play",
+    "postinstall": "node scripts/public/postinstall-notice.mjs"
   }
 }

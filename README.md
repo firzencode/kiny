@@ -6,6 +6,11 @@
 
 > **简体中文** · [English](README.en.md)
 
+> [!IMPORTANT]
+> 本仓库是 Kiny 的**只读发布仓**，按版本发布源码，**不接受 Pull Request**——提交了也无法合并。
+>
+> 但这不代表你的代码白写：**PR 里的实现会被认真读，采纳的会带进后续版本发布**，并在 release 说明里署名致谢。只是走 [Issue](https://github.com/firzencode/kiny/issues) 更省你的时间——描述问题或贴上你的做法即可，不必费力把补丁做干净。详见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
 **Kiny** 是一种受 [Ink](https://www.inklestudios.com/ink/) 启发的互动叙事 DSL，定位「Ink 的更简洁版本」：作者优先、中文友好、跨平台。故事文件用 `.kin` 扩展名。
 
 目标产物是一整套生态：**引擎**（读 `.kin`、跑故事）、**阅读器**（玩家读故事）、**编辑器**（作者写故事）。
@@ -55,7 +60,11 @@ npm run build:viewer            # 浏览器阅读器静态产物
 npm run build:shelf             # 网页书库应用静态产物（可部署到任意静态站点）
 npm run tauri:build             # editor 的桌面端安装包
 npm run tauri:build:reader      # reader 的桌面端安装包
+npm run release:win             # Windows x64：editor + reader 的 NSIS 安装版与 portable.zip
+npm run release:macos           # Apple Silicon（arm64）macOS：editor + reader 的 DMG
 ```
+
+> ⚠ **别在根目录跑 `npm install`**——本仓库不使用 npm workspaces，根 `package.json` 自身没有依赖，`npm install` 会「成功」退出却一个子项目都没装，直到构建时才炸在 `tsc: not found` 上。真装依赖的是上面这条 `install:all`。根脚本已内置前置自检（`scripts/public/check-prereqs.mjs`）：子项目依赖或 Rust 工具链缺失时，`build:core` / `dev:*` / `tauri:build*` 会在开跑前中止并给出修复命令。
 
 editor 的 Windows 产物（NSIS 安装器 + MSI，`<version>` 为当前版本）：
 
@@ -64,7 +73,16 @@ editor/src-tauri/target/release/bundle/nsis/kiny-editor_<version>_x64-setup.exe
 editor/src-tauri/target/release/bundle/msi/kiny-editor_<version>_x64_en-US.msi
 ```
 
-`tauri dev` / `tauri build` 跨平台可用，已在 macOS 与 Windows 验证。
+`tauri dev` / `tauri build` 命令本身可跨平台使用；本项目的发布支持范围和本机验证范围仅为 Windows x64 与 Apple Silicon（arm64）macOS，不支持 Intel Mac。
+
+Windows x64 产物使用 `setup.exe` 安装版与 `portable.zip` 免安装版。Apple Silicon（arm64）macOS 的确定性 DMG 输出为：
+
+```
+output/macos-arm64/kiny-editor_<version>_aarch64.dmg
+output/macos-arm64/kiny-reader_<version>_aarch64.dmg
+```
+
+macOS 不支持 Intel Mac。DMG 使用 ad-hoc 签名；首次启动时先尝试打开一次，再到「系统设置 → 隐私与安全性 → 仍要打开」放行。
 
 ## 如何使用
 

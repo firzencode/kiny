@@ -11,12 +11,15 @@ import { createIncrementalValidator, kinSourcesOf } from './validate/validate'
 import { computePreview } from './preview/computePreview'
 import { usePreviewPlayback, type PreviewPlayback } from './preview/usePreviewPlayback'
 import { makePreviewPort } from './preview/previewPort'
-import { parseNodes } from './syntax/kin'
+import { parseOutline } from './syntax/kin'
 import { MenuBar } from './components/MenuBar'
 import { Explorer } from './components/Explorer'
 import { TabBar } from './components/TabBar'
 import { Outline } from './components/Outline'
 import { TodoPanel } from './components/TodoPanel'
+import { SearchDialog } from './components/SearchDialog'
+import { searchProject, applyReplace, groupMatchesByFile, type Match, type SearchOptions, type SearchOutcome } from './search/projectSearch'
+import { makeBulkEdit, planUndo, type BulkEdit } from './edits/bulkEdit'
 import { scanTodos } from './todo/scanTodos'
 import { EditorPane, type EditorHandle } from './components/EditorPane'
 import { ThemeEditor } from './components/ThemeEditor'
@@ -28,6 +31,8 @@ import { normalize as normalizeKey } from './shortcuts/keys'
 import { dispatchMap } from './shortcuts/bindings'
 import type { CommandId } from './shortcuts/registry'
 import { DiagnosticsList } from './components/DiagnosticsList'
+import { StatusBar } from './components/StatusBar'
+import { countText, sumStats, type TextStats } from './stats/countText'
 import { PreviewPane } from './components/PreviewPane'
 import { SidebarResizer } from './components/SidebarResizer'
 import { ColResizer } from './components/ColResizer'
@@ -74,6 +79,26 @@ function describeAssetIssue(i: AssetIssue): string {
   }
 }
 
+const EMPTY_SEARCH: SearchOutcome = { matches: [], error: null, truncated: null }
+
+/**
+ * 路径 → 文本，摊成按路径排序的数组——项目级搜索的数据源。
+ * 二进制（图片 / 音频 / 字体）没有文本内容、根本不在 `files` 里，天然不参与。
+ * 取的是编辑缓冲而非磁盘版，故未保存的改动照样搜得到。
+ */
+function textSourcesOf(sources: Record<string, string>): { path: string; source: string }[] {
+  return Object.entries(sources)
+    .map(([path, source]) => ({ path, source }))
+    .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+}
+
+/** 路径 → 当前缓冲文本，供搜索、批量改动比对与撤销核对。 */
+function currentSources(files: Record<string, { path: string; source: string }>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [path, buf] of Object.entries(files)) out[path] = buf.source
+  return out
+}
+
 // 主题 / 布局偏好（面板显隐·尺寸·「我的布局」）的状态与持久化见 ./hooks/useViewPrefs。
 // 记忆用户手动调整过的 workbench 窗口尺寸：读写 + 退化尺寸守卫见 ./state/windowSize。
 
@@ -81,6 +106,11 @@ export function App({ gateway }: { gateway: FileGateway }) {
   const [state, dispatch] = useReducer(editorReducer, initialEditorState)
   // 校验产出的符号表（补全 / 跳转用），随 onValidated 更新；与 programRef 并存（ref 供热路径、state 供 EditorPane 反应式回灌）。
   const [program, setProgram] = useState<ValidatedProgram | null>(null)
+  /**
+   * 字数统计：**输入停下之后**才算，不挂在按键路径上。它是背景信息，晚一秒没人在意，
+   * 而每敲一个字扫一遍全项目纯属浪费。解析不了的文件记 null（状态栏显示 `—`），不猜。
+   */
+  const [stats, setStats] = useState<{ perFile: Record<string, TextStats | null>; project: TextStats | null } | null>(null)
   const [play, setPlay] = useState<PlayState | null>(null)
   const [stale, setStale] = useState(false)
   const [sfxQueue, setSfxQueue] = useState<string[]>([]) // 预览待播一次性音效；仅点选项时更新（编辑重算不出声）
@@ -122,6 +152,9 @@ export function App({ gateway }: { gateway: FileGateway }) {
   const conflictResolver = useRef<((d: { choice: ConflictChoice; applyRest: boolean }) => void) | null>(null)
 
   const editorRef = useRef<EditorHandle>(null)
+  // 快捷键派发表在 onSearchInFiles 定义之前组装，故经 ref 转发（直接引用会撞 TDZ）。
+  const onSearchInFilesRef = useRef<() => void>(() => {})
+  const searchOpenRef = useRef(false)
 
   // 热值放 ref，稳定 onValidated/run identity，避免抖动重置防抖
   const programRef = useRef<ValidatedProgram | null>(null)
@@ -140,6 +173,49 @@ export function App({ gateway }: { gateway: FileGateway }) {
   const windowMode = useMemo(() => gateway.currentWindowMode(), [gateway])
   useEffect(() => { runIdRef.current = state.runId }, [state.runId])
   useEffect(() => { filesRef.current = state.files }, [state.files])
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const kin = kinSourcesOf(Object.values(filesRef.current))
+      const perFile: Record<string, TextStats | null> = {}
+      for (const f of kin) perFile[f.path] = countText(f.source, f.path)
+      const ok = Object.values(perFile).filter((s): s is TextStats => s !== null)
+      // 一份都数不出来时给 null 而不是零和——`—` 是「不知道」，`0 字` 是「你一个字都没写」。
+      // 单文件项目（新建项目的默认形态）里插值敲到一半就会走到这条路径。
+      const project = kin.length > 0 && ok.length === 0 ? null : sumStats(ok)
+      setStats({ perFile, project })
+    }, 800)
+    return () => clearTimeout(timer)
+  }, [state.runId])
+  // 切项目立即清空：留着旧值会在算出新项目之前把**上一个作品**的字数显示成当前的。
+  useEffect(() => { setStats(null) }, [state.projectDir])
+  // 项目级搜索 / 替换。搜索同样**输入停下之后**才跑，不挂在按键路径上；逐行匹配把用户
+  // 自己写的正则的回溯规模封在一行之内（详见 search/projectSearch）。
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchReplacement, setSearchReplacement] = useState('')
+  const [searchOptions, setSearchOptions] = useState<SearchOptions>({ caseSensitive: false, wholeWord: false, regex: false })
+  const [searchOutcome, setSearchOutcome] = useState<SearchOutcome>(EMPTY_SEARCH)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchFocusToken, setSearchFocusToken] = useState(0)
+  // 最近一次批量改动（供一次性撤销）与撤销后的说明。多文件改动没法靠 CodeMirror 的
+  // undo——没打开的文件根本没有编辑器实例。
+  const [lastBulkEdit, setLastBulkEdit] = useState<BulkEdit | null>(null)
+  const [bulkNote, setBulkNote] = useState<string | null>(null)
+  useEffect(() => {
+    // 弹窗关着就不搜——没人看的结果不值得每次改动都扫一遍全项目。
+    if (!searchOpen) { setSearchOutcome(EMPTY_SEARCH); return }
+    const timer = setTimeout(() => {
+      setSearchOutcome(searchProject(textSourcesOf(currentSources(filesRef.current)), searchQuery, searchOptions))
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [searchOpen, searchQuery, searchOptions, state.runId])
+  useEffect(() => { searchOpenRef.current = searchOpen }, [searchOpen])
+  // 切项目立即清空：留着上个项目的命中，点一条就跳到一个当前项目里未必存在的路径。
+  useEffect(() => {
+    setSearchOpen(false)
+    setSearchOutcome(EMPTY_SEARCH)
+    setLastBulkEdit(null)
+    setBulkNote(null)
+  }, [state.projectDir])
   useEffect(() => { entryRef.current = state.entry }, [state.entry])
   const committedStateRef = useRef(state)
   useEffect(() => { committedStateRef.current = state }, [state])
@@ -171,7 +247,7 @@ export function App({ gateway }: { gateway: FileGateway }) {
     return { path, kind, url: `${base}${base.includes('?') ? '&' : '?'}v=${mediaSyncTick}` }
     // resolveRef 随项目切换更新（projectDir 一并变），故与 activeFile 同列依赖即足。
   }, [state.activeFile, state.projectDir, active, mediaSyncTick])
-  const nodes = useMemo(() => (active ? parseNodes(active.source) : []), [active])
+  const nodes = useMemo(() => (active ? parseOutline(active.source) : []), [active])
   // 当前文件诊断（喂 EditorPane 画行内波浪线）；跨文件总览仍走 DiagnosticsList。
   const currentDiags = useMemo(
     () => (active ? state.diagnostics.filter((d) => d.file === active.path) : []),
@@ -840,6 +916,7 @@ export function App({ gateway }: { gateway: FileGateway }) {
     newProject: () => { void onNewProject() },
     openProject: () => { void onOpenProject() },
     newFile: () => setNewFileToken((t) => t + 1),
+    searchInFiles: () => onSearchInFilesRef.current(),
     save: () => { void onSave() },
     saveAll: () => { void onSaveAll() },
     // 语法帮助 / 设置随 workbench 挂载：无项目（启动页）时不触发，否则下次进项目弹窗意外弹出。
@@ -861,6 +938,9 @@ export function App({ gateway }: { gateway: FileGateway }) {
       if (!combo) return
       const id = globalDispatchRef.current.get(combo)
       if (!id) return
+      // 搜索弹窗开着时焦点在输入框里：只放行「再按一次重新聚焦」，其余全局命令一律不派发
+      // （否则在框里打字时一个 Ctrl+N 就把新建项目弹出来了）。
+      if (searchOpenRef.current && id !== 'searchInFiles') return
       e.preventDefault()
       commandHandlersRef.current[id]()
     }
@@ -872,6 +952,79 @@ export function App({ gateway }: { gateway: FileGateway }) {
     if (file === state.activeFile) { setCaretLine(line); setActiveLine(line) }
     else { pendingJumpRef.current = { file, line }; dispatch({ type: 'open_tab', path: file }) }
   }
+
+  /**
+   * 应用一批跨文件改动：只改编辑缓冲、落脏标记、不写盘，并留下一次性撤销。
+   * 一处都没改就什么都不做——不留一条空记录去顶掉上一条真有内容的。
+   */
+  const applyBulk = (label: string, next: Record<string, string>) => {
+    const current = currentSources(filesRef.current)
+    const edit = makeBulkEdit(label, current, next)
+    if (edit === null) return
+    for (const [path, source] of Object.entries(edit.after)) dispatch({ type: 'source_changed', path, source })
+    setLastBulkEdit(edit)
+    setBulkNote(null)
+    reSearch({ ...current, ...edit.after })
+  }
+
+  /**
+   * 按给定内容立刻重搜，不等那 300ms 防抖。改完不重算的话，列表里会短暂留着一批**列已经
+   * 失效**的旧命中；applyReplace 的写前校验兜得住「不会改坏东西」，但让作者对着一列点了
+   * 没反应的过期结果同样糟。
+   */
+  const reSearch = (sources: Record<string, string>) => {
+    setSearchOutcome(searchProject(textSourcesOf(sources), searchQuery, searchOptions))
+  }
+
+  const onUndoBulk = () => {
+    if (lastBulkEdit === null) return
+    const current = currentSources(filesRef.current)
+    const { restore, skipped } = planUndo(lastBulkEdit, current)
+    for (const [path, source] of Object.entries(restore)) dispatch({ type: 'source_changed', path, source })
+    setLastBulkEdit(null)
+    reSearch({ ...current, ...restore })
+    // 被跳过的如实报出来——那几份在这次替换之后又被手改过，硬还原会把新写的东西吃掉。
+    setBulkNote(skipped.length > 0 ? `已撤销；${skipped.length} 个文件因之后有新改动，未还原` : '已撤销')
+  }
+
+  const onReplaceOne = (m: Match) => {
+    const buf = filesRef.current[m.path]
+    if (!buf) return
+    applyBulk('已替换 1 处', { [m.path]: applyReplace(buf.source, [m], searchReplacement) })
+  }
+
+  const onReplaceFile = (path: string) => {
+    const buf = filesRef.current[path]
+    if (!buf) return
+    const hits = searchOutcome.matches.filter((m) => m.path === path)
+    if (hits.length === 0) return
+    applyBulk(`已替换 ${hits.length} 处（${path}）`, { [path]: applyReplace(buf.source, hits, searchReplacement) })
+  }
+
+  const onReplaceAll = async () => {
+    const groups = groupMatchesByFile(searchOutcome.matches)
+    const total = searchOutcome.matches.length
+    if (total === 0) return
+    // 结果被上限 / 超时截断过时必须说：否则「全部替换」这个名字在撒谎——只会替换已列出的部分。
+    const partial = searchOutcome.truncated !== null ? '注意：本次结果不完整，只会替换已列出的这些。' : ''
+    if (!(await gateway.confirm(`将在 ${groups.length} 个文件中替换 ${total} 处。${partial}此操作只改编辑缓冲、不写盘，可撤销。`))) return
+    const next: Record<string, string> = {}
+    for (const g of groups) {
+      const buf = filesRef.current[g.path]
+      if (buf) next[g.path] = applyReplace(buf.source, g.items, searchReplacement)
+    }
+    applyBulk(`已替换 ${total} 处（${groups.length} 个文件）`, next)
+  }
+
+  const onSearchInFiles = () => {
+    if (committedStateRef.current.projectDir === null) return
+    setSearchOpen(true)
+    // 有选区就拿它预填（单行选区才有意义——搜索是逐行的）。
+    const sel = editorRef.current?.selectedText() ?? ''
+    if (sel !== '' && !sel.includes('\n')) setSearchQuery(sel)
+    setSearchFocusToken((t) => t + 1)
+  }
+  onSearchInFilesRef.current = onSearchInFiles
 
   const onChoosePreview = (pos: number) => {
     const prior = interactionSeqRef.current
@@ -947,6 +1100,7 @@ export function App({ gateway }: { gateway: FileGateway }) {
         onExportWebpage={onExportWebpage}
         onExit={requestExit}
         onEdit={(cmd) => editorRef.current?.exec(cmd)}
+        onSearchInFiles={onSearchInFiles}
         onSetTheme={setPresetTheme}
         onToggleView={(key) => setView((v) => ({ ...v, [key]: !v[key] }))}
         onSyntaxRef={onSyntaxRef}
@@ -1071,6 +1225,21 @@ export function App({ gateway }: { gateway: FileGateway }) {
             onSelect={(path) => dispatch({ type: 'set_active', path })}
             onClose={requestCloseTab}
           />
+          {(lastBulkEdit !== null || bulkNote !== null) && (
+            <div className="bulk-banner" role="status" data-testid="bulk-banner">
+              <span className="bulk-banner-msg">{lastBulkEdit?.label ?? bulkNote}</span>
+              {lastBulkEdit !== null && (
+                <button type="button" className="bulk-banner-btn" onClick={onUndoBulk}>撤销</button>
+              )}
+              <button
+                type="button"
+                className="bulk-banner-btn"
+                onClick={() => { setLastBulkEdit(null); setBulkNote(null) }}
+              >
+                知道了
+              </button>
+            </div>
+          )}
           {active ? (
             <>
               {(active.conflict === true || active.missing === true) && (
@@ -1159,6 +1328,7 @@ export function App({ gateway }: { gateway: FileGateway }) {
             collapsed={view.diagnosticsCollapsed}
             onToggleCollapse={() => setView((v) => ({ ...v, diagnosticsCollapsed: !v.diagnosticsCollapsed }))}
           />
+          <StatusBar file={active ? (stats?.perFile[active.path] ?? null) : null} project={stats?.project ?? null} />
           {view.preview && <ColResizer edge="right" onResize={onResizeEditorPreview} ariaLabel="调整编辑区与右侧面板占比" />}
         </div>
         {view.preview && (
@@ -1221,6 +1391,22 @@ export function App({ gateway }: { gateway: FileGateway }) {
           />
         )}
       </div>
+      <SearchDialog
+        open={searchOpen}
+        query={searchQuery}
+        replacement={searchReplacement}
+        options={searchOptions}
+        outcome={searchOutcome}
+        focusToken={searchFocusToken}
+        onQueryChange={setSearchQuery}
+        onReplacementChange={setSearchReplacement}
+        onOptionsChange={setSearchOptions}
+        onJump={(file, line) => { setSearchOpen(false); onJumpDiagnostic(file, line) }}
+        onReplaceOne={onReplaceOne}
+        onReplaceFile={onReplaceFile}
+        onReplaceAll={() => { void onReplaceAll() }}
+        onClose={() => setSearchOpen(false)}
+      />
       <HelpDialog screen={help} onClose={() => setHelp(null)} />
       <SettingsDialog
         open={settingsOpen}

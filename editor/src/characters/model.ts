@@ -19,15 +19,31 @@ const FORBIDDEN_IN_NAME = /[<>:：\r\n]/
  */
 const NUMERIC_NAME = /^\d+$/
 
-/** 「角色」GUI 的一行：`color` 为空串表示「自动分配」。 */
+/** 顶层保留名，不得用作角色名（与播放层同一条：顶层形状按有没有 `characters` 键判）。 */
+const RESERVED_NAMES = new Set(['characters', 'options'])
+
+/** 「角色」GUI 的一行：`color` 为空串表示「自动分配」，`abbr` 为空串表示没有简称。 */
 export interface CharacterRow {
   name: string
   color: string
+  abbr: string
+}
+
+/** 作品级选项（GUI 顶部那几个开关）。 */
+export interface CharacterOptions {
+  /** 台词行首的说话人标记是否呈现给读者。GUI 上的勾选框是它的反面（「不显示角色名」）。 */
+  showNames: boolean
 }
 
 export type ParseRowsResult =
-  | { ok: true; rows: CharacterRow[] }
+  | { ok: true; rows: CharacterRow[]; options: CharacterOptions }
   | { ok: false; reason: string }
+
+/** GUI 认得的角色字段。**新增字段时这里要跟着扩**，否则带新字段的文件在 GUI 里直接打不开。 */
+const KNOWN_FIELDS = new Set(['color', 'abbr'])
+
+/** 作品级选项的默认值（模块级常量：`parseRows` 多处返回同一份，比较起来也稳）。 */
+export const DEFAULT_OPTIONS: CharacterOptions = { showNames: true }
 
 /**
  * `characters.json` 文本 → GUI 行模型。**只要有一处 GUI 表达不了的东西就整体不 ok**，由调用方
@@ -35,38 +51,89 @@ export type ParseRowsResult =
  * 空文本视为空表，刚新建的文件也能直接开 GUI。
  */
 export function parseRows(source: string): ParseRowsResult {
-  if (source.trim() === '') return { ok: true, rows: [] }
+  if (source.trim() === '') return { ok: true, rows: [], options: DEFAULT_OPTIONS }
   let raw: unknown
   try { raw = JSON.parse(source) } catch { return { ok: false, reason: '不是合法的 JSON' } }
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     return { ok: false, reason: '顶层不是一个对象' }
   }
+  // 两种合法顶层形状，判据是有没有 `characters` 键（与播放层同一条）。
+  const top = raw as Record<string, unknown>
+  const twoLevel = Object.prototype.hasOwnProperty.call(top, 'characters')
+  let options = DEFAULT_OPTIONS
+  let entries: Record<string, unknown> = top
+  if (twoLevel) {
+    const chars = top.characters
+    if (chars === null || typeof chars !== 'object' || Array.isArray(chars)) {
+      return { ok: false, reason: 'characters 不是一个对象' }
+    }
+    entries = chars as Record<string, unknown>
+    const opts = top.options
+    if (opts !== undefined) {
+      if (opts === null || typeof opts !== 'object' || Array.isArray(opts)) {
+        return { ok: false, reason: 'options 不是一个对象' }
+      }
+      const o = opts as Record<string, unknown>
+      if (Object.keys(o).some((k) => k !== 'showNames')) {
+        return { ok: false, reason: 'options 里有本编辑器还不认识的字段' }
+      }
+      if (o.showNames !== undefined && typeof o.showNames !== 'boolean') {
+        return { ok: false, reason: 'options.showNames 不是 true / false' }
+      }
+      options = { showNames: o.showNames ?? true }
+    }
+    // 顶层除 characters / options 外还有别的键 → GUI 表达不了，别猜着写回。
+    const stray = Object.keys(top).find((k) => k !== 'characters' && k !== 'options')
+    if (stray !== undefined) return { ok: false, reason: `顶层的「${stray}」本编辑器还不认识` }
+  }
   const rows: CharacterRow[] = []
-  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
+  for (const [name, value] of Object.entries(entries)) {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
       return { ok: false, reason: `「${name}」的值不是一个对象` }
     }
-    if (Object.keys(value as object).some((k) => k !== 'color')) {
+    const unknown = Object.keys(value as object).find((k) => !KNOWN_FIELDS.has(k))
+    // 作者想写作品级设置、却漏了 `characters` 那层：`{"options":{"showNames":false}, "大虎":{}}`
+    // 会被当成一个叫「options」的角色。此时按「不认识的字段」报，作者完全看不出真正的原因。
+    // **判据必须收到「它带着角色字段之外的键」**——否则 `{"options":{}}`（作者真把角色命名成
+    // options）也会被拦下、整个 GUI 停用，而那种名字本该走行内的 nameIssue、就地改掉：锁死整表
+    // 会让作者陷进一个改不动的页面（同 `canCommit` 的理由）。
+    if (!twoLevel && name === 'options' && unknown !== undefined) {
+      return { ok: false, reason: '「options」是作品级设置用的保留名：要设置它，得把角色放进 characters 里（两层写法）' }
+    }
+    if (unknown !== undefined) {
       return { ok: false, reason: `「${name}」里有本编辑器还不认识的字段` }
     }
     const color = (value as { color?: unknown }).color
     if (color !== undefined && typeof color !== 'string') {
       return { ok: false, reason: `「${name}」的 color 不是一段文本` }
     }
-    rows.push({ name, color: color ?? '' })
+    const abbr = (value as { abbr?: unknown }).abbr
+    if (abbr !== undefined && typeof abbr !== 'string') {
+      return { ok: false, reason: `「${name}」的 abbr 不是一段文本` }
+    }
+    rows.push({ name, color: color ?? '', abbr: abbr ?? '' })
   }
-  return { ok: true, rows }
+  return { ok: true, rows, options }
 }
 
 /**
  * GUI 行模型 → `characters.json` 文本。**保序**（键顺序即自动配色的槽位），两空格缩进、尾随换行。
+ *
+ * 全是默认选项时写**扁平形状**——只声明角色的作品（绝大多数）文件里不该平白多出一层嵌套；
+ * 有非默认选项才写两层。两种形状播放层都认，判据是有没有 `characters` 键。
  */
-export function formatRows(rows: CharacterRow[]): string {
+export function formatRows(rows: CharacterRow[], options: CharacterOptions = DEFAULT_OPTIONS): string {
   // `Object.create(null)`：普通对象上 `obj['__proto__'] = …` 走的是原型 setter、不产生自有
   // 属性，那个角色写回时会凭空消失（`JSON.parse` 倒是能把 `__proto__` 读成自有属性）。
-  const obj = Object.create(null) as Record<string, { color?: string }>
-  for (const r of rows) obj[r.name] = r.color === '' ? {} : { color: r.color }
-  return `${JSON.stringify(obj, null, 2)}\n`
+  const obj = Object.create(null) as Record<string, { color?: string; abbr?: string }>
+  for (const r of rows) {
+    obj[r.name] = {
+      ...(r.color === '' ? {} : { color: r.color }),
+      ...(r.abbr === '' ? {} : { abbr: r.abbr }),
+    }
+  }
+  const out = options.showNames ? obj : { options: { showNames: false }, characters: obj }
+  return `${JSON.stringify(out, null, 2)}\n`
 }
 
 /** 角色名的问题：`error` 拦住写回（会把文件改坏），`warning` 照常写回、只提示。 */
@@ -85,6 +152,10 @@ export function nameIssue(name: string, rows: CharacterRow[], self: number): Nam
   if (name.trim() === '') return err('角色名不能为空')
   if (FORBIDDEN_IN_NAME.test(name)) return err('角色名不能含 < > : ： 或换行')
   if (NUMERIC_NAME.test(name)) return err('角色名不能是纯数字（会打乱角色顺序，也就打乱了自动配色）')
+  if (RESERVED_NAMES.has(name)) {
+    // 扁平写法里一个叫「characters」的角色会把整份文件判成两层形状——其余角色全部失踪。
+    return err(`「${name}」是保留名（作品级设置用的键），不能作角色名`)
+  }
   if (rows.some((r, i) => i !== self && r.name === name)) return err('已经有同名角色了')
   if (PAIRED_TAGS.has(name)) {
     return {
@@ -117,4 +188,32 @@ export function canCommit(rows: CharacterRow[]): boolean {
     seen.add(r.name)
   }
   return true
+}
+
+/**
+ * 简称的问题（null = 没问题）。**全是警告**：简称写坏了只是它不生效（播放层照样按全名匹配），
+ * 不会像重名那样把作者的角色弄丢，故不拦写回——拦下反而让作者改不掉文件里已有的坏简称。
+ */
+export function abbrIssue(raw: string, rows: CharacterRow[], self: number): NameIssue | null {
+  const warn = (message: string): NameIssue => ({ message, level: 'warning' })
+  // 与播放层同一条判据：前后空白不算数、纯空白等于没写（`table.ts` 的 readAbbr 也 trim）。
+  // 两边不一致的话，`" DH"` 在 GUI 里不算与 `"DH"` 重复，播放层却当它们撞车。
+  const abbr = raw.trim()
+  if (abbr === '') return null
+  if (FORBIDDEN_IN_NAME.test(abbr)) return warn('简称不能含 < > : ： 或换行，这个简称不会生效')
+  const sameName = rows.find((r) => r.name === abbr)
+  if (sameName !== undefined) {
+    return warn(`简称与角色「${sameName.name}」的全名相同：全名优先，这个简称不会生效`)
+  }
+  const earlier = rows.findIndex((r, i) => i !== self && r.abbr.trim() === abbr)
+  if (earlier !== -1 && earlier < self) {
+    return warn(`简称与「${rows[earlier]!.name}」的重复：靠前的那个生效，这个简称不会生效`)
+  }
+  if (PAIRED_TAGS.has(abbr)) {
+    return warn(`「${abbr}」与内置富文本标签同名：正文里写 <${abbr}> 台词 会被当成一个没闭合的标签、校验直接报错。这个简称请只用冒号写法，或换一个`)
+  }
+  if (SELF_CLOSING_TAGS.has(abbr)) {
+    return warn(`「${abbr}」与内置富文本标签同名，尖括号写法不生效（会被当成标签），这个简称请用冒号写法或换一个`)
+  }
+  return null
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type CSSProperties } from 'react'
-import { Player, ProjectStyles, type PlayState, type RevealBinding, type CharacterTable } from '@kiny/player'
+import { Player, ProjectStyles, shouldAutoScroll, type PlayState, type RevealBinding, type CharacterTable } from '@kiny/player'
 
 /**
  * 预览区：受控驱动 <Player>。
@@ -57,12 +57,26 @@ export function PreviewPane({
   characters?: CharacterTable
 }) {
   // 叙事增长时把阅读区滚到底（用 scrollTop，绝不用 scrollIntoView——会搞坏容器滚动）。
+  // 两条路径共用这一个 effect，判据不同：
+  // - **播放路径**（usePreviewPlayback 正放动画）遵守作品的 `@scroll_mode`——否则作者在预览里
+  //   试 manual 会发现毫无效果，而预览正是他唯一能试的地方；
+  // - **编辑重算路径**恒滚到底：那是「作者刚写完一行、想看见它」，与读者的阅读视角无关。
+  //
+  // 「是不是播放路径」**不能**只看本次渲染的 `reveal`：抵达结局那一次提交里，`pauseState` 往 log
+  // 追加 `{kind:'end'}`（logLen +1）与 `setActive(false)`（reveal → undefined）落在同一批
+  // React 更新里，只看当次就会把结局那一下判成「编辑重算」而把视角拽到底——manual 下正是
+  // 读者最该看见的那一屏。故另 latch 一份上次渲染的值：两者有一个为真就算播放路径。
+  // 尾随 effect 里更新（effect 按声明序执行，滚动那条先跑，读到的是上一次渲染的值）。
   const stageRef = useRef<HTMLDivElement>(null)
   const logLen = play?.log.length ?? 0
+  const wasPlayingRef = useRef(false)
   useEffect(() => {
+    const playing = reveal !== undefined || wasPlayingRef.current
+    if (playing && play !== null && !shouldAutoScroll(play.host)) return
     const el = stageRef.current?.querySelector<HTMLElement>('.player-content') ?? stageRef.current
     if (el) el.scrollTop = el.scrollHeight
   }, [logLen])
+  useEffect(() => { wasPlayingRef.current = reveal !== undefined })
 
   return (
     <div className="preview-pane" data-testid="preview" style={style}>

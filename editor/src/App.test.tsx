@@ -1080,7 +1080,7 @@ describe('App 作品前端资源（T077）', () => {
     await fileMenu('作品角色...')
     // 新建的 characters.json 已打开为角色编辑器，模板里的两个示例角色进了 GUI
     expect(await screen.findByRole('tab', { name: '角色' })).toBeInTheDocument()
-    const names = screen.getAllByRole('textbox').map((el) => (el as HTMLInputElement).value)
+    const names = screen.getAllByRole('textbox', { name: '角色名' }).map((el) => (el as HTMLInputElement).value)
     expect(names).toEqual(['克里斯托弗', '阿黎娅'])
     expect((await screen.findAllByText('characters.json')).length).toBeGreaterThan(0)
   })
@@ -1101,7 +1101,7 @@ describe('App 作品前端资源（T077）', () => {
     expect(await screen.findByRole('tab', { name: '角色' })).toBeInTheDocument()
     // 打开的是原有那个文件（内容还在），没有被模板覆盖
     expect(await g.readTextFile('/proj', 'characters.json')).toBe('{"林然":{}}')
-    expect(screen.getAllByRole('textbox').map((el) => (el as HTMLInputElement).value)).toEqual(['林然'])
+    expect(screen.getAllByRole('textbox', { name: '角色名' }).map((el) => (el as HTMLInputElement).value)).toEqual(['林然'])
   })
 
   it('资源问题（非法族名）→ 预览栏出现提示角标', async () => {
@@ -1901,5 +1901,100 @@ describe('外部变更同步（T-watch）', () => {
     await fireAndFlush(watchHook)
     const explorer = await screen.findByRole('navigation', { name: '资源管理器' })
     await waitFor(() => expect(within(explorer).getByText('new.kin')).toBeInTheDocument())
+  })
+})
+
+describe('App 字数统计', () => {
+  // 统计防抖 800ms 后才算，故等待放宽。
+  const WAIT = { timeout: 3000 }
+
+  it('状态栏常驻两档字数：打开项目后显示当前文件与全项目', async () => {
+    render(<App gateway={gw()} />)
+    await fileMenu('打开项目...')
+    const bar = await screen.findByRole('group', { name: '字数统计' })
+    // MAIN：开场。(3) + 向左(2) + 向右(2) + 你往左走。(5) = 12；末.kin：你往右走。(5)
+    await waitFor(() => expect(within(bar).getByText(/当前文件 12 字/)).toBeInTheDocument(), WAIT)
+    expect(within(bar).getByText(/全项目 17 字/)).toBeInTheDocument()
+  })
+
+  it('敲字后两档都跟着涨', async () => {
+    render(<App gateway={gw()} />)
+    await fileMenu('打开项目...')
+    const bar = await screen.findByRole('group', { name: '字数统计' })
+    await waitFor(() => expect(within(bar).getByText(/当前文件 12 字/)).toBeInTheDocument(), WAIT)
+    await typeInEditor('新增四字', true)
+    await waitFor(() => expect(within(bar).getByText(/当前文件 16 字/)).toBeInTheDocument(), WAIT)
+    expect(within(bar).getByText(/全项目 21 字/)).toBeInTheDocument()
+  })
+
+  it('切到另一个文件时当前文件档跟着切，全项目档不变', async () => {
+    render(<App gateway={gw()} />)
+    await fileMenu('打开项目...')
+    const bar = await screen.findByRole('group', { name: '字数统计' })
+    await waitFor(() => expect(within(bar).getByText(/当前文件 12 字/)).toBeInTheDocument(), WAIT)
+    await userEvent.click(await screen.findByText('末.kin'))
+    await waitFor(() => expect(within(bar).getByText(/当前文件 5 字/)).toBeInTheDocument(), WAIT)
+    expect(within(bar).getByText(/全项目 17 字/)).toBeInTheDocument()
+  })
+
+  it('文件语法不完整时当前文件档显示 —，其余文件照常计入全项目', async () => {
+    render(<App gateway={gw()} />)
+    await fileMenu('打开项目...')
+    const bar = await screen.findByRole('group', { name: '字数统计' })
+    await waitFor(() => expect(within(bar).getByText(/当前文件 12 字/)).toBeInTheDocument(), WAIT)
+    await typeInEditor('\n插值敲到一半{', true)
+    await waitFor(() => expect(within(bar).getByText(/当前文件 —/)).toBeInTheDocument(), WAIT)
+    expect(within(bar).getByText(/全项目 5 字/)).toBeInTheDocument() // 只剩 末.kin
+  })
+
+  it('单文件项目解析不了时全项目档也显示 —，不是 0 字', async () => {
+    // 「0 字」是在说「你一个字都没写」，而实情是「此刻数不出来」。新建项目就是单文件形态。
+    const only = createMemoryGateway({
+      pickedDir: '/solo',
+      files: {
+        '/solo/kiny.json': JSON.stringify({ name: '独苗', version: '1.0.0', engine: '0.1.0', entry: 'main.kin' }),
+        '/solo/main.kin': '正文四个字\n-> END\n',
+      },
+    })
+    render(<App gateway={only} />)
+    await fileMenu('打开项目...')
+    const bar = await screen.findByRole('group', { name: '字数统计' })
+    await waitFor(() => expect(within(bar).getByText(/全项目 5 字/)).toBeInTheDocument(), WAIT)
+    await typeInEditor('\n插值敲到一半{', true)
+    await waitFor(() => expect(within(bar).getByText(/全项目 —/)).toBeInTheDocument(), WAIT)
+    expect(within(bar).getByText(/当前文件 —/)).toBeInTheDocument()
+  })
+
+  it('切到另一个项目时先清空再算，不会短暂显示上个项目的字数', async () => {
+    const init = {
+      pickedDir: '/A',
+      files: {
+        '/A/kiny.json': JSON.stringify({ name: '作品甲', version: '1.0.0', engine: '0.1.0', entry: 'main.kin' }),
+        '/A/main.kin': '甲项目正文十二个字整\n-> END\n',
+        '/B/kiny.json': JSON.stringify({ name: '作品乙', version: '1.0.0', engine: '0.1.0', entry: 'main.kin' }),
+        '/B/main.kin': '只有六个字啦\n-> END\n',
+      },
+    }
+    render(<App gateway={createMemoryGateway(init)} />)
+    await fileMenu('打开项目...')
+    const bar = await screen.findByRole('group', { name: '字数统计' })
+    await waitFor(() => expect(within(bar).getByText(/当前文件 10 字/)).toBeInTheDocument(), WAIT)
+
+    init.pickedDir = '/B'
+    await fileMenu('打开项目...')
+    // 关键在**中间态**：算出新项目之前不能继续挂着甲项目那 10 字。等新数字的过程中采样，
+    // 断言过程中不曾出现过 10 字（waitFor 的首次回调是同步的，此刻若没清空必被采到；
+    // 机器越慢旧值留得越久、越容易采到，故这个方向对时序单调，不会假红）。
+    //
+    // 采**全项目**档而不是当前文件档：`state.files` 的 key 是项目内**相对路径**，两个项目的
+    // 入口都叫 `main.kin`，所以不清空时当前文件档会跨项目串档露出旧值——但那依赖两边同名。
+    // 若日后有人把 fixture 改成不同文件名，当前文件档会变成 `—`、断言静默失效，而全项目档
+    // 无论文件名是否撞车都会挂着旧值，是更结实的探针。
+    const seen: string[] = []
+    await waitFor(() => {
+      seen.push(within(bar).getByText(/全项目/).textContent ?? '')
+      expect(within(bar).getByText(/全项目 6 字/)).toBeInTheDocument()
+    }, WAIT)
+    expect(seen.some((t) => t.includes('10 字'))).toBe(false)
   })
 })

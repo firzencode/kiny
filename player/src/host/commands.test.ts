@@ -38,6 +38,21 @@ describe('applyCommand', () => {
     expect(emptyHost.textSpeed).toBe(DEFAULT_TEXT_SPEED)
     expect(emptyHost.textFade).toBe(DEFAULT_TEXT_FADE)
   })
+  it('默认 host：scrollMode=auto（不写 @scroll_mode 的作品行为一字不变）', () => {
+    expect(emptyHost.scrollMode).toBe('auto')
+  })
+  it('scroll_mode("manual") 切到手动，视角归读者', () => {
+    expect(applyCommand(emptyHost, cmd('scroll_mode', ['manual']), RESOLVE).scrollMode).toBe('manual')
+  })
+  it('scroll_mode("auto") 切回自动', () => {
+    const manual = applyCommand(emptyHost, cmd('scroll_mode', ['manual']), RESOLVE)
+    expect(applyCommand(manual, cmd('scroll_mode', ['auto']), RESOLVE).scrollMode).toBe('auto')
+  })
+  it('scroll_mode 非法档位回落 auto（同 step_mode 的宽松兜底，不阻断编译）', () => {
+    const manual = applyCommand(emptyHost, cmd('scroll_mode', ['manual']), RESOLVE)
+    expect(applyCommand(manual, cmd('scroll_mode', ['上下']), RESOLVE).scrollMode).toBe('auto')
+    expect(applyCommand(manual, cmd('scroll_mode', []), RESOLVE).scrollMode).toBe('auto')
+  })
   it('step_mode 切逐行 / 流动；非法值回落 flow', () => {
     expect(applyCommand(emptyHost, cmd('step_mode', ['line']), RESOLVE).stepMode).toBe('line')
     const line = applyCommand(emptyHost, cmd('step_mode', ['line']), RESOLVE)

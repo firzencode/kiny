@@ -25,6 +25,37 @@ describe('applyCharactersToView', () => {
     expect(first(v.panels.left!).color).toBe('#7fb3d5')
   })
 
+  it('showNames:false 与简称归一在三处一致生效', () => {
+    const hidden = parseCharacters(
+      '{"options":{"showNames":false},"characters":{"大虎":{"color":"red","abbr":"DH"}}}',
+      { autoColor: true },
+    )
+    const s = stateWith({
+      log: [{ kind: 'narration', spans: line('<DH> 台词') }],
+      choices: [{ index: 0, spans: line('大虎：跟你走') }],
+      host: { ...initialState.host, panels: { left: line('<大虎> 状态') } },
+    })
+    const v = applyCharactersToView(s, hidden)
+    const first = (spans: RichSpan[]) => spans[0] as Extract<RichSpan, { text: string }>
+    expect(first((v.log[0] as { spans: RichSpan[] }).spans)).toEqual({ text: '台词', color: 'red' })
+    expect(first(v.choices[0]!.spans)).toEqual({ text: '跟你走', color: 'red' })
+    expect(first(v.panels.left!)).toEqual({ text: '状态', color: 'red' })
+  })
+
+  it('showNames:true 下三处的简称都归一到全名', () => {
+    const shown = parseCharacters('{"大虎":{"color":"red","abbr":"DH"}}', { autoColor: true })
+    const s = stateWith({
+      log: [{ kind: 'narration', spans: line('<DH> 台词') }],
+      choices: [{ index: 0, spans: line('DH：跟你走') }],
+      host: { ...initialState.host, panels: { left: line('DH: 状态') } },
+    })
+    const v = applyCharactersToView(s, shown)
+    const first = (spans: RichSpan[]) => spans[0] as Extract<RichSpan, { text: string }>
+    expect(first((v.log[0] as { spans: RichSpan[] }).spans).text).toBe('<大虎> 台词')
+    expect(first(v.choices[0]!.spans).text).toBe('大虎：跟你走')
+    expect(first(v.panels.left!).text).toBe('大虎: 状态')
+  })
+
   it('空表原样返回同一批引用', () => {
     const s = stateWith({ log: [{ kind: 'narration', spans: line('阿黎娅：台词') }] })
     const v = applyCharactersToView(s, parseCharacters(null, { autoColor: true }))

@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest'
 import { BUILTINS, COMMAND_NAMES, JS_GLOBALS, ASCII_IDENT } from './constants'
 
 describe('constants', () => {
-  it('保留字 8 个、命令 15 个', () => {
+  it('保留字 8 个、命令 16 个', () => {
     expect(BUILTINS.size).toBe(8)
-    expect(COMMAND_NAMES.size).toBe(15)
+    expect(COMMAND_NAMES.size).toBe(16)
     expect(JS_GLOBALS.has('Math')).toBe(true)
     expect(COMMAND_NAMES.has('bg_show')).toBe(true)
     expect(COMMAND_NAMES.has('sfx')).toBe(true)
@@ -12,6 +12,7 @@ describe('constants', () => {
     expect(COMMAND_NAMES.has('step_mode')).toBe(true)
     expect(COMMAND_NAMES.has('text_speed')).toBe(true)
     expect(COMMAND_NAMES.has('text_fade')).toBe(true)
+    expect(COMMAND_NAMES.has('scroll_mode')).toBe(true)
     expect(COMMAND_NAMES.has('input')).toBe(true)
     expect(COMMAND_NAMES.has('sleep')).toBe(true)
     expect(COMMAND_NAMES.has('panel')).toBe(true)

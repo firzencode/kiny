@@ -1,11 +1,17 @@
 import type { ProjectFile, ContentBlock } from '../../parser/ast'
 import type { Diagnostic } from '../types'
 import { COMMAND_NAMES, ASCII_IDENT, BUILTINS } from '../constants'
-import { validClass } from '../../parser/inline'
+import { validClass, scanInline } from '../../parser/inline'
 import { PANEL_SLOTS } from '../../runtime/types'
 import { visitBlockTree } from '../../parser/visit'
+import { ParseError } from '../../parser/errors'
+import { stringLiteralValue } from '../literals'
 
-/** 字符串字面量（单 / 双引号，无转义时的朴素形态）；返回其值，非字面量返回 null。 */
+/**
+ * 字符串字面量（单 / 双引号，无转义时的朴素形态）；返回其值，非字面量返回 null。
+ * 本模块只做**形态**校验（这个位置写的是不是个字符串），故朴素判据够用；凡是要拿到实参**的值**去做
+ * 运行期同款处理的地方，用 analyze/literals.ts 的 stringLiteralValue（它还原转义、与 evalArg 同构）。
+ */
 function stringLiteral(raw: string): string | null {
   const s = raw.trim()
   const m = /^'([^'\\]*)'$|^"([^"\\]*)"$/.exec(s)
@@ -32,8 +38,9 @@ function checkMillis(raw: string): 'ok' | 'bad' | 'dynamic' {
 }
 
 /**
- * 未知 @命令 + `@input` / `@sleep` / `@panel` / `@img` / `@divider` 形态特判
- * （元数：变量存在性由 checkVariables 经片段引用检查覆盖）。
+ * 未知 @命令 + `@input` / `@sleep` / `@panel` / `@img` / `@divider` 形态特判（元数与字面量形状）。
+ * 变量存在性不在本模块：命令实参由 collectFragments 作 expr 片段收集，`@panel` 的模板实参若是字符串
+ * 字面量则连同串内 `{插值}` 一并收集，两者都经 checkVariables 报 undeclared-var。
  */
 export function checkCommands(files: ProjectFile[]): Diagnostic[] {
   const out: Diagnostic[] = []
@@ -78,6 +85,26 @@ export function checkCommands(files: ProjectFile[]): Diagnostic[] {
             const tpl = el.args[1]!.trim()
             if (stringLiteral(el.args[1]!) === null && NON_STRING_LITERAL.test(tpl)) {
               out.push({ severity: 'error', code: 'panel-template', message: `@panel 的模板必须是字符串：「${tpl}」`, file, line: el.line })
+            } else {
+              // 模板串**在运行期会被当成 Kin 内容再扫一遍**（插值 + 富文本）：未闭合的 `{` 到那时才抛、
+              // 整篇停住，未闭合 / 错配的标签与非法的颜色 / 字号值则一路带进渲染。同样的文本写在正文里
+              // 是 parse 期就报出来的、作者当场看得见——模板不该更宽松，故这里把两类都补齐。
+              const src = stringLiteralValue(el.args[1]!)
+              if (src !== null) {
+                try {
+                  // scanInline 的 line 入参即 el.line，故 issues 的行号与命令行号一致。
+                  for (const iss of scanInline(src, 0, el.line, file).issues) {
+                    // `<pause>` 在面板中无揭示流程、两档均忽略（parsePanelTemplate 剥掉 pauseBefore，
+                    // 非法档位既不产 span 也不产边界），故 `<pause=abc>` 与 `<pause=500>` 在这里渲染
+                    // 完全相同。拿一个运行期零影响的构造去阻断整篇编译，只会让作者改一处改完仍被忽略的东西。
+                    if (iss.code === 'rich-bad-pause') continue
+                    out.push({ severity: 'error', code: iss.code, message: iss.message, file, line: el.line })
+                  }
+                } catch (e) {
+                  if (!(e instanceof ParseError)) throw e
+                  out.push({ severity: 'error', code: 'panel-template', message: `@panel 的模板有误：${e.message}`, file, line: el.line })
+                }
+              }
             }
           }
         } else if (el.name === 'divider') {

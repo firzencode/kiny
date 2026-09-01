@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { COMMAND_NAMES as ENGINE_COMMAND_NAMES } from '@kiny/engine'
-import { matchCommand, matchDivert, matchVariable, currentKnotAt, COMMAND_NAMES } from './complete'
+import { matchCommand, matchDivert, matchVariable, currentKnotAt, variablesInScope, COMMAND_NAMES } from './complete'
 
 describe('matchCommand（@命令补全）', () => {
   // 补全清单派生自 engine，不手抄。这条锁住派生链通畅——其余用例都是拿清单和自己比，
@@ -78,5 +78,26 @@ describe('currentKnotAt（光标所在节点）', () => {
   })
   it('节点头之前（第 1 行之上不存在，preamble 返回 null）', () => {
     expect(currentKnotAt('~ let g = 0\n=== A ===', 1)).toBeNull()
+  })
+})
+
+describe('currentKnotAt —— 带参节点', () => {
+  /**
+   * 名字必须是引擎认得的那个（`商店`，不带签名）。这个函数的返回值直接拿去查
+   * `prog.locals` / `prog.stitches`，带上 `(cat, off)` 就永远查不到——表现为在带参节点里
+   * 写代码时，该节点的局部变量与参数全都补全不出来，且没有任何提示。
+   */
+  it('返回剥掉参数签名的节点名', () => {
+    const src = ['=== 商店(cat, off) ===', '正文'].join('\n')
+    expect(currentKnotAt(src, 2)).toBe('商店')
+  })
+
+  it('作用域查表因此能命中：locals 按剥过签名的名字存', () => {
+    const prog = {
+      globals: new Set(['金币']),
+      locals: new Map([['商店', new Set(['折扣'])]]),
+    } as unknown as Parameters<typeof variablesInScope>[0]
+    const knot = currentKnotAt('=== 商店(cat, off) ===\n~ let 折扣 = 1', 2)
+    expect(variablesInScope(prog, knot)).toEqual(expect.arrayContaining(['金币', '折扣']))
   })
 })

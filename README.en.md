@@ -6,6 +6,11 @@
 
 > [简体中文](README.md) · **English**
 
+> [!IMPORTANT]
+> This is a **read-only release repository** for Kiny: source is published here per release, and **pull requests are not accepted** — they cannot be merged.
+>
+> That does not mean your code goes to waste: **implementations sent as PRs do get read, and accepted ones ship in a later release**, credited by name in the release notes. Opening an [issue](https://github.com/firzencode/kiny/issues) just costs you less — describe the problem, or sketch your approach; no need to polish a patch. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
 **Kiny** is an interactive-narrative DSL inspired by [Ink](https://www.inklestudios.com/ink/), positioned as "a leaner version of Ink": author-first, friendly to Chinese, cross-platform. Story files use the `.kin` extension.
 
 The goal is a whole ecosystem: an **engine** (reads `.kin`, runs the story), a **reader** (players read the story), and an **editor** (authors write the story).
@@ -55,7 +60,11 @@ npm run build:viewer            # the browser reader's static output
 npm run build:shelf             # the web bookshelf app's static output (deployable to any static host)
 npm run tauri:build             # the editor's desktop installer
 npm run tauri:build:reader      # the reader's desktop installer
+npm run release:win             # Windows x64: editor + reader NSIS installers and portable.zip files
+npm run release:macos           # Apple Silicon (arm64) macOS: editor + reader DMGs
 ```
+
+> ⚠ **Do not run `npm install` at the repo root** — this repository does not use npm workspaces and the root `package.json` has no dependencies of its own, so `npm install` exits "successfully" without installing a single subproject, and you only find out later when the build fails with `tsc: not found`. `install:all` above is what actually installs things. The root scripts self-check first (`scripts/public/check-prereqs.mjs`): if subproject dependencies or the Rust toolchain are missing, `build:core` / `dev:*` / `tauri:build*` abort up front with the command to fix it.
 
 The editor's Windows artifacts (NSIS installer + MSI; `<version>` is the current version):
 
@@ -64,7 +73,16 @@ editor/src-tauri/target/release/bundle/nsis/kiny-editor_<version>_x64-setup.exe
 editor/src-tauri/target/release/bundle/msi/kiny-editor_<version>_x64_en-US.msi
 ```
 
-`tauri dev` / `tauri build` work cross-platform, verified on macOS and Windows.
+`tauri dev` / `tauri build` are cross-platform Tauri commands; this project's release support and local verification cover Windows x64 and Apple Silicon (arm64) macOS only, not Intel Macs.
+
+Windows x64 artifacts use `setup.exe` installers and `portable.zip` portable packages. Apple Silicon (arm64) macOS has these deterministic DMG outputs:
+
+```
+output/macos-arm64/kiny-editor_<version>_aarch64.dmg
+output/macos-arm64/kiny-reader_<version>_aarch64.dmg
+```
+
+Intel Macs are not supported. The DMGs are ad-hoc signed: on first launch, try opening the app once, then choose System Settings → Privacy & Security → Open Anyway.
 
 ## How to use
 

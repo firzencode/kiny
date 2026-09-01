@@ -5,6 +5,36 @@ import { collectFragments } from './fragments'
 const frags = (src: string) => collectFragments(parse(src, 'f.kin'))
 
 describe('collectFragments', () => {
+  // 模板插值照常归宿主 knot（模板在该 knot 内求值确实看得见它的局部），额外带 panelTemplate 标记
+  // 供 checkVariables 就「模板长驻、跨节点重估」另发 warning。
+  it('@panel 模板字面量里的插值被展开成带标记的 expr 片段（归宿主 knot）', () => {
+    const fs = frags('=== A ===\n@panel("left", "HP: {hp}/{max}")\n-> END')
+    const hp = fs.find((f) => f.code === 'hp')
+    expect(hp).toBeDefined()
+    expect(hp!.mode).toBe('expr')
+    expect(hp!.scope).toEqual({ kind: 'knot', name: 'A' })
+    expect(hp!.line).toBe(2)
+    expect(hp!.panelTemplate).toBe(true)
+    expect(fs.map((f) => f.code)).toContain('max')
+  })
+  it('正文插值不带 panelTemplate 标记', () => {
+    const f = frags('=== A ===\n你有{gold}金币\n-> END').find((x) => x.code === 'gold')!
+    expect(f.panelTemplate).toBeUndefined()
+  })
+  it('@panel 模板的转义被还原后再扫（与运行期 evalArg 同构）', () => {
+    const codes = frags('=== A ===\n@panel("left", "HP: {hp}\\nSAN: {san}")\n-> END').map((f) => f.code)
+    expect(codes).toContain('hp')
+    expect(codes).toContain('san')
+  })
+  it('@panel 模板是表达式时不展开（静态展不开，属正确边界）', () => {
+    // 候选串本身含 `{hp}`，整体却是 BinaryExpression——不认字面量就会把 hp 扫出来。
+    const codes = frags('=== A ===\n@panel("left", "{hp}" + tpl)\n-> END').map((f) => f.code)
+    expect(codes).toContain('"{hp}" + tpl')
+    expect(codes).not.toContain('hp')
+  })
+  it('@panel 模板里未闭合的 { 不使收集崩溃（形态错误由 checkCommands 报）', () => {
+    expect(() => frags('=== A ===\n@panel("left", "HP: {hp")\n-> END')).not.toThrow()
+  })
   it('preamble 的 ~ 行是 global / stmt', () => {
     const fs = frags('~ let gold = 10\n=== A ===\n-> END')
     const g = fs.find((f) => f.code.includes('gold'))!

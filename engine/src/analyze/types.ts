@@ -48,6 +48,8 @@ export interface FragmentInfo {
   /** `$nodes` 的字面成员访问（path + 字面调用 argc）——供编译期校验存在性 / arity。 */
   nodesAccess: { path: string; argc: number | null }[]
   syntaxError: string | null
+  /** 该片段来自 `@panel` 模板串内的插值——模板长驻、跨节点重估，故对节点局部变量的引用另发 warning。 */
+  panelTemplate?: true
 }
 
 /** 跨文件符号表：纯数据，由 buildSymbolTable 产出，各 check 只读。 */

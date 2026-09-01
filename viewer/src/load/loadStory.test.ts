@@ -59,7 +59,7 @@ describe('loadStory', () => {
       characters: '{"阿黎娅":{"color":"#7fb3d5"}}',
     }
     const out = await loadStory(123)
-    expect(out.ok && out.value.characters.get('阿黎娅')).toBe('#7fb3d5')
+    expect(out.ok && out.value.characters.byName.get('阿黎娅')?.color).toBe('#7fb3d5')
 
     ;(window as unknown as { __KINY_PROJECT__?: unknown }).__KINY_PROJECT__ = {
       manifest: MANIFEST,
@@ -67,7 +67,7 @@ describe('loadStory', () => {
       characters: '{坏 json',
     }
     const bad = await loadStory(123)
-    expect(bad.ok && bad.value.characters.size).toBe(0)
+    expect(bad.ok && bad.value.characters.byName.size).toBe(0)
     expect(bad.ok && bad.value.story.canContinue).toBe(true)
 
     ;(window as unknown as { __KINY_PROJECT__?: unknown }).__KINY_PROJECT__ = {
@@ -75,7 +75,7 @@ describe('loadStory', () => {
       files: { 'main.kin': MAIN },
     }
     const none = await loadStory(123)
-    expect(none.ok && none.value.characters.size).toBe(0)
+    expect(none.ok && none.value.characters.byName.size).toBe(0)
   })
 
   it('内联数据可自定义 assetBase', async () => {

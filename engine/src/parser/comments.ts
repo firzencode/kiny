@@ -87,8 +87,7 @@ function processLine(line: string, lineNumber: number, state: ScanState): string
 /**
  * pass 0 · 注释预趟：剥离 Kiny 注释（`//` 与块注释），保留行数与行号
  * （注释处替换为空格、换行保留）。JS 区域一律豁免：`{}` 插值、`~` 行、
- * `~~~` 块、命令行 `@名字(...)`（但 `@if`/`@elif`/`@else` 不算命令、要扫描）、行末内联 `->`
- * （见 docs/reference/engine-parser-spec.md §2）。
+ * `~~~` 块、命令行 `@名字(...)`（但 `@if`/`@elif`/`@else` 不算命令、要扫描）、行末内联 `->`。
  * 块注释未闭合 → ParseError（行号指向块注释起始行）。
  */
 export function stripComments(text: string, path: string): string {

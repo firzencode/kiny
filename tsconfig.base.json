@@ -1,0 +1,12 @@
+{
+  "//": "全仓 TypeScript 基线：各子项目 tsconfig.json 以 `extends: ../tsconfig.base.json` 继承，仅保留各自 delta。",
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  }
+}

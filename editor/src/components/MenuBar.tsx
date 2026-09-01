@@ -32,6 +32,8 @@ export interface MenuBarProps {
   onSetTheme: (t: PresetId) => void
   onToggleView: (key: ViewKey) => void
   onSyntaxRef: () => void
+  /** 打开项目级搜索面板（侧栏「搜索」段），并聚焦搜索框。 */
+  onSearchInFiles: () => void
   /** 打开「作品主题参考」（css token / class 契约 / 字体用法）。 */
   onThemeRef: () => void
   onAbout: () => void
@@ -120,6 +122,7 @@ export function MenuBar(p: MenuBarProps) {
         { label: '全选', sc: scFor('selectAll'), act: () => p.onEdit('selectAll') },
         { sep: true },
         { label: '查找...', sc: 'Ctrl+F', disabled: true },
+        { label: '在项目中搜索...', sc: scFor('searchInFiles'), disabled: !p.projectName, act: p.onSearchInFiles },
         { label: '跳转到节点...', sc: 'Ctrl+P', disabled: true },
       ],
     },

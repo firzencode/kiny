@@ -116,6 +116,35 @@ describe('checkCommands', () => {
       expect(run('=== A ===\n@panel(slot, "x")\n-> END').map((d) => d.code)).toContain('panel-slot')
       expect(run('=== A ===\n@panel("si" + "de", "x")\n-> END').map((d) => d.code)).toContain('panel-slot')
     })
+    // 模板串运行期会被当成 Kin 内容再扫一遍，未闭合的 `{` 到那时才抛、整篇停住；
+    // 同样的文本写在正文里是 parse 期硬错误，模板不该更宽松。
+    it('模板里未闭合的 { → panel-template', () => {
+      const ds = run('=== A ===\n@panel("left", "HP: {hp")\n-> END')
+      expect(ds.map((d) => d.code)).toContain('panel-template')
+      expect(ds[0]!.line).toBe(2)
+    })
+    it('含转义的模板同样查得到未闭合的 {', () => {
+      expect(run('=== A ===\n@panel("left", "HP: 1\\n{hp")\n-> END').map((d) => d.code)).toContain('panel-template')
+    })
+    it('模板闭合正常时不报 panel-template（含富文本与 <pause>）', () => {
+      expect(run('=== A ===\n@panel("left", "<b>HP</b>: {hp}<pause>/{max}")\n-> END')).toEqual([])
+    })
+    // 模板里的富文本问题与正文同等对待：scanInline 已把它们收进 issues，丢掉就等于模板比正文宽松。
+    it('模板里未闭合的富文本标签 → rich-unclosed', () => {
+      const ds = run('=== A ===\n@panel("left", "<b>HP")\n-> END')
+      expect(ds.map((d) => d.code)).toContain('rich-unclosed')
+      expect(ds[0]!.line).toBe(2)
+    })
+    it('模板里非法的颜色值 → rich-bad-color', () => {
+      expect(run('=== A ===\n@panel("left", "<color=;x>a</color>")\n-> END').map((d) => d.code)).toContain('rich-bad-color')
+    })
+    // 面板忽略 <pause> 两档，非法档位与合法档位渲染完全相同——不能拿零影响的构造阻断编译。
+    it('模板里非法的 <pause> 档位不报（面板本就忽略 pause）', () => {
+      expect(run('=== A ===\n@panel("left", "a<pause=abc>b")\n-> END')).toEqual([])
+    })
+    it('正文里非法的 <pause> 档位照常报（那里 pause 有效）', () => {
+      expect(parse('=== A ===\na<pause=abc>b\n-> END', 'f.kin').richTextIssues.map((i) => i.code)).toContain('rich-bad-pause')
+    })
     it('模板写成数字 / 布尔字面量 → panel-template', () => {
       expect(run('=== A ===\n@panel("left", 42)\n-> END').map((d) => d.code)).toContain('panel-template')
       expect(run('=== A ===\n@panel("left", true)\n-> END').map((d) => d.code)).toContain('panel-template')

@@ -38,6 +38,19 @@ export function checkVariables(table: SymbolTable): Diagnostic[] {
     for (const ref of frag.references) {
       if (!allowed.has(ref)) {
         out.push({ severity: 'error', code: 'undeclared-var', message: `引用未声明的变量：「${ref}」`, file: frag.file, line: frag.line })
+      } else if (frag.panelTemplate === true && frag.scope.kind === 'knot' && !table.globals.has(ref) && (table.locals.get(frag.scope.name)?.has(ref) ?? false)) {
+        // 面板模板登记后长期驻留，每个事件边界重估，而每进一个节点都会重建其局部作用域——
+        // 引用节点局部变量 / 参数的模板，剧情离开该节点后重估就抛。**只在没有同名全局时报**：
+        // 有同名全局则离开后读到的是那个全局，不会抛（值变不变是作者自己的选择，不在此置喙）。
+        // warning 而非 error：未离开该节点前（单节点作品、自循环、末节点）这写法确实正常工作，
+        // 拦下整篇编译是拿作者能跑的作品去赌一个尚未发生的风险。
+        out.push({
+          severity: 'warning',
+          code: 'panel-template-local-var',
+          message: `面板模板长驻并在每个事件边界重估，而「${ref}」是节点「${frag.scope.name}」的局部变量：剧情离开该节点后重估会抛「${ref} is not defined」；若别的节点恰好也声明了同名局部，则会静默读到那一个。改用全局变量可避免两者。`,
+          file: frag.file,
+          line: frag.line,
+        })
       }
     }
     // 给内置函数赋值（`~ random = 5` / `random++`）→ error：B 是实例级共享层，一次手滑
