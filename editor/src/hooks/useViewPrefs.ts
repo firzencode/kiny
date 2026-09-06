@@ -8,9 +8,10 @@ export type Theme = 'dark' | 'light'
 
 export interface ViewPrefs {
   sidebar: boolean; preview: boolean; highlight: boolean; ai: boolean
-  /** 三个面板各自的折叠态（头部 ▾ 控制）。 */
+  /** 左栏面板各自的折叠态（头部 ▾ 控制）。 */
   explorerCollapsed: boolean
   outlineCollapsed: boolean
+  commandsCollapsed: boolean
   todoCollapsed: boolean
   diagnosticsCollapsed: boolean
   /** Explorer 面板像素高度（拖拽分隔条设定）；0 表示用 CSS 默认 52%。 */
@@ -27,7 +28,7 @@ export interface ViewPrefs {
 
 export const DEFAULT_VIEW: ViewPrefs = {
   sidebar: true, preview: true, highlight: true, ai: false,
-  explorerCollapsed: false, outlineCollapsed: false, todoCollapsed: true, diagnosticsCollapsed: false,
+  explorerCollapsed: false, outlineCollapsed: false, commandsCollapsed: false, todoCollapsed: true, diagnosticsCollapsed: false,
   explorerHeight: 0,
   sidebarWidth: 232, aiWidth: 360, editorRatio: 0.5,
   rightTab: 'preview',

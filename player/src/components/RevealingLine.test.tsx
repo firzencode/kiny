@@ -12,7 +12,7 @@ const revealed = (c: HTMLElement) => c.textContent ?? ''
 describe('RevealingLine（打字机逐字揭示）', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => {
-    vi.runOnlyPendingTimers()
+    act(() => { vi.runOnlyPendingTimers() })
     vi.useRealTimers()
   })
 

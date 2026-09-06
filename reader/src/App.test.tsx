@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, act } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 const listLibrary = vi.fn()
@@ -218,8 +218,10 @@ describe('App', () => {
     importKip.mockResolvedValueOnce(ITEM).mockResolvedValueOnce(ITEM2)
     render(<App />)
     await waitFor(() => expect(drop).toBeDefined())
-    drop!(['/d/a.kip', '/d/b.kip'])
-    await waitFor(() => expect(importKip).toHaveBeenCalledTimes(2))
+    await act(async () => {
+      drop!(['/d/a.kip', '/d/b.kip'])
+    })
+    expect(importKip).toHaveBeenCalledTimes(2)
     expect(importKip).toHaveBeenNthCalledWith(1, '/d/a.kip')
     expect(importKip).toHaveBeenNthCalledWith(2, '/d/b.kip')
     expect(await screen.findByText('灯塔守望')).toBeInTheDocument()
@@ -238,13 +240,16 @@ describe('App', () => {
     importKip.mockImplementation(() => new Promise<typeof ITEM>((res) => { release = () => res(ITEM) }))
     render(<App />)
     await waitFor(() => expect(drop).toBeDefined())
-    drop!(['/d/first.kip'])
+    act(() => { drop!(['/d/first.kip']) })
     await waitFor(() => expect(importKip).toHaveBeenCalledTimes(1))
-    drop!(['/d/second.kip']) // busy 中 → 应被忽略
+    act(() => { drop!(['/d/second.kip']) }) // busy 中 → 应被忽略
     await Promise.resolve()
     expect(importKip).toHaveBeenCalledTimes(1) // 第二次没有发起
-    release!() // 放行首次，收尾
-    await waitFor(() => expect(importKip).toHaveBeenCalledTimes(1))
+    await act(async () => {
+      release!() // 放行首次，收尾
+      await Promise.resolve()
+    })
+    expect(importKip).toHaveBeenCalledTimes(1)
   })
 
   // Q3：书架批量探测——仅探测集合内的书显「继续」，其余显「开始」（一次 IPC 定全部）。

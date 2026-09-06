@@ -1,6 +1,7 @@
 import type { CommandId } from '../shortcuts/registry'
 import { isRebindable } from '../shortcuts/registry'
 import { isBindable } from '../shortcuts/keys'
+import { COMMAND_NAMES } from '@kiny/engine'
 
 /** 快捷键自定义覆盖分片：commandId → 规范键串（生效绑定 = 覆盖 ?? 默认）。 */
 export type ShortcutOverrides = Partial<Record<CommandId, string>>
@@ -24,6 +25,8 @@ export interface Settings {
   externalControl: boolean
   /** 快捷键自定义覆盖；缺省 / 空对象 = 全用默认绑定。 */
   shortcuts: ShortcutOverrides
+  /** null = 动态跟随 engine 默认常用项；数组（含 []）= 用户显式自定义顺序。 */
+  favoriteCommands: string[] | null
 }
 
 export const SETTINGS_KEY = 'kiny-editor-settings'
@@ -45,6 +48,7 @@ export const DEFAULT_SETTINGS: Settings = {
   aiChatRetentionDays: 30,
   externalControl: false,
   shortcuts: {},
+  favoriteCommands: null,
 }
 
 /** AI 对话保留天数边界（自动清理开启时可调范围）。 */
@@ -87,7 +91,22 @@ export function clampSettings(s: Settings): Settings {
     aiChatRetentionDays: clampRetention(s.aiChatRetentionDays),
     externalControl: typeof s.externalControl === 'boolean' ? s.externalControl : DEFAULT_SETTINGS.externalControl,
     shortcuts: sanitizeShortcuts(s.shortcuts),
+    favoriteCommands: sanitizeFavoriteCommands(s.favoriteCommands),
   }
+}
+
+/** 常用命令三态校正：损坏回 null；合法数组去重、移除未知项且保持相对顺序。 */
+export function sanitizeFavoriteCommands(raw: unknown): string[] | null {
+  if (raw === null || raw === undefined) return null
+  if (!Array.isArray(raw) || raw.some((name) => typeof name !== 'string')) return null
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const name of raw as string[]) {
+    if (!COMMAND_NAMES.has(name) || seen.has(name)) continue
+    seen.add(name)
+    out.push(name)
+  }
+  return out
 }
 
 /** 清洗快捷键覆盖：只保留「可重绑命令 + 通过可绑校验」的项，其余丢弃（不落损坏数据）。 */

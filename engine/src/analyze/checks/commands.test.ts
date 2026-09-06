@@ -18,11 +18,28 @@ describe('checkCommands', () => {
   it('T033 推进 / 打字机命令在白名单内：零诊断', () => {
     expect(run('=== A ===\n@step_mode("line")\n@text_speed(30)\n@text_fade(120)\n-> END')).toEqual([])
   })
+  describe('背景命令形态', () => {
+    it('@bg_show 接受一至二参，拒绝零参或三参', () => {
+      expect(run('=== A ===\n@bg_show("a.jpg")\n@bg_show("b.jpg", "no_blur")\n-> END')).toEqual([])
+      expect(run('=== A ===\n@bg_show()\n-> END').map((d) => d.code)).toContain('bg-show-arity')
+      expect(run('=== A ===\n@bg_show("a", "no_blur", "extra")\n-> END').map((d) => d.code)).toContain('bg-show-arity')
+    })
+  })
   it('未知命令报 unknown-command', () => {
     const ds = run('=== A ===\n@teleport("x")\n-> END')
     expect(ds).toHaveLength(1)
     expect(ds[0]!.code).toBe('unknown-command')
     expect(ds[0]!.line).toBe(2)
+  })
+  it('不提供视觉小说布局命令：@layout_mode 按未知命令报错', () => {
+    const ds = run('=== A ===\n@layout_mode("galgame")\n-> END')
+    expect(ds).toHaveLength(1)
+    expect(ds[0]).toMatchObject({
+      severity: 'error',
+      code: 'unknown-command',
+      message: '未知命令：@layout_mode',
+      line: 2,
+    })
   })
   it('choice 体内的未知命令被检出', () => {
     const src = ['=== A ===', '* [opt]', '> @teleport("x")', '> -> END'].join('\n')

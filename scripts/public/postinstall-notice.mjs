@@ -15,10 +15,10 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 const SUBPROJECTS = [
   'engine', 'player', 'error-report', 'viewer',
-  'editor', 'reader', 'tutorial', 'cli', 'shelf', 'e2e',
+  'editor', 'reader', 'cli', 'shelf', 'e2e',
 ]
 
-// 只看实际存在的子项目目录：开源镜像仓是白名单子集（无 tutorial / cli / e2e），
+// 只看实际存在的子项目目录：开源镜像仓是白名单子集（无 cli / e2e），
 // 照单全查会对镜像用户永久误报「尚未安装」。
 const missing = SUBPROJECTS.filter(
   (name) => existsSync(join(repoRoot, name)) && !existsSync(join(repoRoot, name, 'node_modules')),

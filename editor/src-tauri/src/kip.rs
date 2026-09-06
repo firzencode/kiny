@@ -69,20 +69,17 @@ mod tests {
     use super::*;
     use std::io::Read;
     use std::path::PathBuf;
+    use tempfile::{tempdir, TempDir};
 
-    fn tmp() -> PathBuf {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let p = std::env::temp_dir().join(format!("kiny-editor-test-{nanos}"));
-        fs::create_dir_all(&p).unwrap();
-        p
+    fn tmp(path: &str) -> (TempDir, PathBuf) {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join(path);
+        (dir, path)
     }
 
     #[test]
     fn export_packs_relative_paths_skipping_kip_and_hidden() {
-        let src = tmp();
+        let (_src_dir, src) = tmp("");
         fs::write(
             src.join("kiny.json"),
             r#"{"name":"x","version":"1.0.0","engine":"0.1.0","entry":"main.kin"}"#,
@@ -94,7 +91,7 @@ mod tests {
         fs::write(src.join("prev.kip"), "OLD").unwrap(); // 应跳过
         fs::write(src.join(".secret"), "hidden").unwrap(); // 应跳过
 
-        let dest = tmp().join("out.kip");
+        let (_dest_dir, dest) = tmp("out.kip");
         export_kip(
             src.to_string_lossy().into_owned(),
             dest.to_string_lossy().into_owned(),
@@ -126,7 +123,7 @@ mod tests {
     fn export_skips_marked_export_dir() {
         // 「导出独立网页」的产物目录（带 .kiny-export 标记）不进 .kip：它只是项目内容的一份副本，
         // 打进去既让包体积翻倍，也会在解包后的项目里带一份陈旧网页。
-        let src = tmp();
+        let (_src_dir, src) = tmp("");
         fs::write(
             src.join("故事.kiw"),
             r#"{"name":"故事","version":"1.0.0","engine":"0.13.0","entry":"main.kin"}"#,
@@ -138,7 +135,7 @@ mod tests {
         fs::write(src.join("故事-web/index.html"), "<html>").unwrap();
         fs::write(src.join("故事-web/theme.css"), "旧").unwrap();
 
-        let dest = tmp().join("out.kip");
+        let (_dest_dir, dest) = tmp("out.kip");
         export_kip(
             src.to_string_lossy().into_owned(),
             dest.to_string_lossy().into_owned(),
@@ -158,8 +155,8 @@ mod tests {
     fn export_removes_half_written_kip_on_failure() {
         // 打包中途失败（读不到目录 / 路径超长等）时 ZipWriter 从未 finish，磁盘上会留下一个
         // 没有 central directory 的半截 zip——看着像导出成功，reader 却只能报「不是合法的 zip」。
-        let dest = tmp().join("out.kip");
-        let missing = tmp().join("不存在的项目");
+        let (_dest_dir, dest) = tmp("out.kip");
+        let (_missing_dir, missing) = tmp("不存在的项目");
         let err = export_kip(
             missing.to_string_lossy().into_owned(),
             dest.to_string_lossy().into_owned(),
@@ -171,7 +168,7 @@ mod tests {
 
     #[test]
     fn export_packs_kiw_manifest_at_zip_root() {
-        let src = tmp();
+        let (_src_dir, src) = tmp("");
         fs::write(
             src.join("雾港之夜.kiw"),
             r#"{"name":"雾港之夜","version":"1.0.0","engine":"0.4.0","entry":"main.kin"}"#,
@@ -179,7 +176,7 @@ mod tests {
         .unwrap();
         fs::write(src.join("main.kin"), "=== 开场\n你好").unwrap();
 
-        let dest = tmp().join("out.kip");
+        let (_dest_dir, dest) = tmp("out.kip");
         export_kip(
             src.to_string_lossy().into_owned(),
             dest.to_string_lossy().into_owned(),

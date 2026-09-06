@@ -294,13 +294,13 @@ export function editorReducer(s: EditorState, a: EditorAction): EditorState {
     case 'folder_created':
       return s.emptyDirs.includes(a.relDir) ? s : { ...s, emptyDirs: sortNames([...s.emptyDirs, a.relDir]) }
     case 'manifest_updated':
-      // 项目设置保存 / 导出补写作品 id：整份替换 manifest（name/entry/version/id）+ 定位文件名
-      // （改名后为新 `.kiw`）；entry 同步到顶层 s.entry（预览/入口校验读它）。不动文件缓冲 / 树。
+      // 项目设置保存 / 导出补写作品 id：整份替换 manifest（name/entry/version/id），并保留调用方
+      // 实际定位的 manifestFile；entry 同步到顶层 s.entry（预览/入口校验读它）。不动文件缓冲 / 树。
       // entry 变更须 bump runId：预览重算由 runId 驱动（同 path_renamed），否则改启动入口后预览不刷新。
       //
       // 派发方都在若干次 await 之后才拿到结果（写盘 / 重命名 / 导出前的资源读取），期间作者可能已
       // 切换或关闭项目——那些闭包里的 manifest 属于**上一个**项目，落进来会把新项目的 manifest /
-      // manifestFile 换成旧项目的，之后一次「项目设置保存」就把旧内容按旧文件名写进新项目目录。
+      // manifestFile 换成旧项目的，之后一次写回就会把旧内容按旧文件名写进新项目目录。
       // 故按项目目录对账，不符即整条丢弃（同 externalControl 的 withProjectGuard）。
       if (s.projectDir !== a.projectDir) return s
       return {

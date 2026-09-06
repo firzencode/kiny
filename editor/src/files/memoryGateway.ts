@@ -2,7 +2,7 @@ import { findManifest } from '@kiny/engine'
 import type { ResolveAsset } from '@kiny/player'
 import {
   type FileGateway, type LoadedProject, type Manifest, type ProjectFileEntry, type WindowMode,
-  STARTER_MAIN_KIN, STARTER_THEME_CSS, normalizeNewFileName, starterContentFor, isKinFile, starterManifest, projectFileName, projectFolderName, assertSafeRelPath, assertRenameSafe, isTextFile,
+  STARTER_MAIN_KIN, STARTER_THEME_CSS, normalizeNewFileName, starterContentFor, isKinFile, starterManifest, PROJECT_MANIFEST_FILE, projectFolderName, assertSafeRelPath, assertRenameSafe, isTextFile,
 } from './gateway'
 import { type DraftStore, emptyDraftStore } from '../state/drafts'
 import type { ChatStore } from '../state/chatStore'
@@ -94,15 +94,8 @@ export function createMemoryGateway(init: MemoryGatewayInit): FileGateway {
   const readProject = async (dir: string): Promise<LoadedProject> => {
     const found = findManifest(rootNames(dir))
     if (!found.ok) throw new Error(found.message)
-    let manifestFile = found.name
+    const manifestFile = found.name
     const manifest = JSON.parse(files.get(`${dir}/${manifestFile}`)!) as Manifest
-    // 自动迁移：旧 kiny.json 项目 → 重命名为 <项目名>.kiw（内存里迁移 key）。
-    if (manifestFile === 'kiny.json') {
-      const target = projectFileName(manifest.name)
-      files.set(`${dir}/${target}`, files.get(`${dir}/kiny.json`)!)
-      files.delete(`${dir}/kiny.json`)
-      manifestFile = target
-    }
     const projFiles = entriesOf(dir)
     if (!projFiles.some((f) => f.path === manifest.entry)) throw new Error(`缺少入口文件 ${manifest.entry}`)
     return { dir, manifest, manifestFile, files: projFiles, emptyDirs: emptyDirs.get(dir) ?? [] }
@@ -118,7 +111,7 @@ export function createMemoryGateway(init: MemoryGatewayInit): FileGateway {
       if ([...files.keys()].some((k) => k.startsWith(`${dir}/`))) {
         throw new Error(`目标位置已存在「${folder}」，无法创建`)
       }
-      files.set(`${dir}/${projectFileName(name)}`, JSON.stringify(starterManifest(name), null, 2))
+      files.set(`${dir}/${PROJECT_MANIFEST_FILE}`, JSON.stringify(starterManifest(name), null, 2))
       files.set(`${dir}/main.kin`, STARTER_MAIN_KIN)
       // 内置主题文件：作者打开自己的项目即看见「外观可改」，无需先去翻样例或教程。
       files.set(`${dir}/theme.css`, STARTER_THEME_CSS)

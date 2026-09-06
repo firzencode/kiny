@@ -2,7 +2,7 @@ import { CHARACTERS_FILE, type ResolveAsset } from '@kiny/player'
 import type { DraftStore } from '../state/drafts'
 import type { ChatStore } from '../state/chatStore'
 
-/** 项目清单（`<项目名>.kiw` 或旧 kiny.json）。entry 为入口文件名（如 'main.kin'）。 */
+/** 项目清单（新项目为 `project.kiw`，兼容既有任意名 `.kiw` 与 `kiny.json`）。 */
 export interface Manifest {
   name: string
   version: string
@@ -42,7 +42,7 @@ export function isTextFile(path: string): boolean {
 export interface LoadedProject {
   dir: string
   manifest: Manifest
-  manifestFile: string      // 所定位的 manifest 文件名（`<名>.kiw` 或旧 kiny.json），供写回 / 导出
+  manifestFile: string      // 实际定位的 manifest 文件名，供原位写回 / 导出
   files: ProjectFileEntry[] // 递归扫到的全部文件，按 path 升序
   emptyDirs: string[]       // 不含任何文件的目录相对路径
 }
@@ -60,12 +60,12 @@ export type WindowMode = 'launch' | 'editor' | null
  * 测试实现走内存表（memoryFileGateway），让前端逻辑全程可单测、不碰 Tauri。
  */
 export interface FileGateway {
-  /** 弹文件选择器选项目文件（`.kiw`，兼容旧 `kiny.json`——选中后经父目录 findManifest 定位并自动迁移）；返回其**父目录**，取消返 null。 */
+  /** 弹文件选择器选项目文件（`.kiw`，兼容旧 `kiny.json`——选中后经父目录 findManifest 原位定位）；返回其**父目录**，取消返 null。 */
   pickProjectFile(): Promise<string | null>
   /** 弹原生目录选择器选一个文件夹（新建项目的父目录）；取消返 null。 */
   pickDirectory(): Promise<string | null>
   /**
-   * 在 parentDir 下建 `<projectFolderName(name)>` 子文件夹，铺 `<name>.kiw` + `main.kin`
+   * 在 parentDir 下建 `<projectFolderName(name)>` 子文件夹，铺 `project.kiw` + `main.kin`
    * + `theme.css`（`manifest.name` = 原始输入名）。返回新建项目根目录；目标子文件夹已存在
    * 则抛错，绝不覆盖。
    */
@@ -97,7 +97,7 @@ export interface FileGateway {
   renamePath(dir: string, from: string, to: string): Promise<void>
   /** 删除文件或目录（目录递归）。 */
   deletePath(dir: string, relPath: string): Promise<void>
-  /** 写回 manifest（入口改名时同步）；manifestFile 为所定位的 manifest 文件名（`<名>.kiw` 或旧 kiny.json）。 */
+  /** 写回 manifest（入口改名或项目设置保存时同步）；manifestFile 为实际定位的文件名。 */
   writeManifest(dir: string, manifest: Manifest, manifestFile: string): Promise<void>
   /** 弹原生保存对话框选 .kip 落点；用户取消返 null。defaultName 为建议文件名。 */
   pickSaveKipPath(defaultName: string): Promise<string | null>
@@ -203,6 +203,11 @@ export const STARTER_THEME_CSS = `/* 作品主题 —— 改这里就能换掉�
   --kiny-prose-size: 1.05rem;                                /* 正文字号 */
   --kiny-prose-line-height: 1.9;                             /* 行高 */
   --kiny-content-max-width: 680px;                           /* 阅读栏宽度 */
+
+  /* ── 背景 ── */
+  --kiny-bg-blur: 2px;                                       /* 氛围底图模糊半径 */
+  --kiny-bg-brightness: .6;                                  /* 氛围底图亮度 */
+  --kiny-bg-overlay: rgba(10, 14, 20, .55);                   /* 氛围底图压暗遮罩 */
 
   /* 想用自带字体？把字体文件（.woff2 / .ttf / .otf / .woff）放进项目任意位置，
      族名就是文件名去掉扩展名。例如放 fonts/楷体.woff2，这里写：
@@ -338,6 +343,9 @@ export function starterManifest(name: string): Manifest {
   return { name, version: '1.0.0', engine: __KINY_VERSION__, entry: 'main.kin', id: newStoryId() }
 }
 
+/** 新项目的规范 manifest 文件名；显示名只存于 manifest.name。 */
+export const PROJECT_MANIFEST_FILE = 'project.kiw'
+
 /** 项目名 → sanitize 基名：去 Windows 文件名非法字符与首尾空白，可返回空串。 */
 export function sanitizeProjectBase(name: string): string {
   return name.replace(/[\\/:*?"<>|]/g, '').trim()
@@ -346,11 +354,6 @@ export function sanitizeProjectBase(name: string): string {
 /** 项目名 → 项目子文件夹名：sanitize 后为空则回退 project。 */
 export function projectFolderName(name: string): string {
   return sanitizeProjectBase(name) || 'project'
-}
-
-/** 项目名 → 项目文件名 `<sanitize>.kiw`（与子文件夹名同源，保证一致）。 */
-export function projectFileName(name: string): string {
-  return `${projectFolderName(name)}.kiw`
 }
 
 /** 故事名 → 安全的默认 .kip 文件名：去 Windows 文件名非法字符与首尾空白，空结果回退 story。 */

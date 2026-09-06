@@ -9,7 +9,7 @@ import { findManifest } from '@kiny/engine'
 import type { ResolveAsset } from '@kiny/player'
 import {
   type FileGateway, type LoadedProject, type Manifest, type ProjectFileEntry, type WindowMode,
-  STARTER_MAIN_KIN, STARTER_THEME_CSS, normalizeNewFileName, starterContentFor, isKinFile, starterManifest, projectFileName, projectFolderName, assertSafeRelPath, assertRenameSafe, isTextFile, EXPORT_MARKER,
+  STARTER_MAIN_KIN, STARTER_THEME_CSS, normalizeNewFileName, starterContentFor, isKinFile, starterManifest, PROJECT_MANIFEST_FILE, projectFolderName, assertSafeRelPath, assertRenameSafe, isTextFile, EXPORT_MARKER,
 } from './gateway'
 import { loadWorkbenchSize, computeLaunchSize, LAUNCH_WINDOW, WORKBENCH_WINDOW, WORKBENCH_MIN_SIZE } from '../state/windowSize'
 import { type DraftStore, parseDraftStore, emptyDraftStore } from '../state/drafts'
@@ -107,7 +107,7 @@ async function scan(root: string, manifestFile: string): Promise<{ files: string
     for (const e of kept) {
       const childRel = rel ? `${rel}/${e.name}` : e.name
       if (e.isDirectory) { await walk(await join(abs, e.name), childRel); childCount++ }
-      // 跳过所定位 manifest；另跳根部残留的旧 kiny.json（迁移后并存的边角，不进资源树，与 memoryGateway 一致）。
+      // 跳过所定位 manifest；另跳根部兼容文件 kiny.json（有 .kiw 时 findManifest 优先选 .kiw）。
       else if (e.isFile && childRel !== manifestFile && childRel !== 'kiny.json') { files.push(childRel); childCount++ }
     }
     if (rel && childCount === 0) emptyDirs.push(rel)
@@ -145,19 +145,8 @@ async function readProject(dir: string): Promise<LoadedProject> {
   const rootNames = (await readDir(dir)).filter((e) => e.isFile).map((e) => e.name)
   const found = findManifest(rootNames)
   if (!found.ok) throw new Error(found.message)
-  let manifestFile = found.name
+  const manifestFile = found.name
   const manifest = JSON.parse(await readTextFile(await join(dir, manifestFile))) as Manifest
-  // 自动迁移：旧 kiny.json 项目（无 .kiw）→ 重命名为 <项目名>.kiw（rename 一步到位）。
-  // 迁移失败（只读 / 锁定目录）不阻断打开——就地以 kiny.json 打开，仅本次不迁移。
-  if (manifestFile === 'kiny.json') {
-    const target = projectFileName(manifest.name)
-    try {
-      await rename(await join(dir, 'kiny.json'), await join(dir, target))
-      manifestFile = target
-    } catch {
-      /* 保持 manifestFile = 'kiny.json'，只读旧项目仍可打开 */
-    }
-  }
   const project = await loadSnapshot(dir, manifestFile, manifest)
   if (!project.files.some((f) => f.path === manifest.entry)) throw new Error(`缺少入口文件 ${manifest.entry}`)
   return project
@@ -187,7 +176,7 @@ export const tauriFileGateway: FileGateway = {
     } catch {
       throw new Error(`目标位置已存在「${folder}」，无法创建`)
     }
-    await writeTextFile(await join(dir, projectFileName(name)), JSON.stringify(starterManifest(name), null, 2))
+    await writeTextFile(await join(dir, PROJECT_MANIFEST_FILE), JSON.stringify(starterManifest(name), null, 2))
     await writeTextFile(await join(dir, 'main.kin'), STARTER_MAIN_KIN)
     // 内置主题文件：作者打开自己的项目即看见「外观可改」，无需先去翻样例或教程。
     await writeTextFile(await join(dir, 'theme.css'), STARTER_THEME_CSS)

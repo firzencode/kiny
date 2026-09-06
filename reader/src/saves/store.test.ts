@@ -6,6 +6,13 @@ import type { SaveRecord } from './types'
 const invoke = vi.fn()
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...a: unknown[]) => invoke(...a) }))
 
+function deferred<T = void>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
 const save: SaveRecord = {
   id: 'auto', kind: 'auto',
   snapshot: { fingerprint: 'fp' } as SaveRecord['snapshot'],
@@ -48,18 +55,37 @@ describe('saves store（invoke 包装）', () => {
   // B8：同一 story 的写按发起顺序落盘，即便后发起的 IPC 先解析也不乱序。
   it('writeSaveSerial 同 story 串行化：按发起顺序落盘', async () => {
     const order: string[] = []
-    // 第一个写慢、第二个写快：无串行化则 s2 先落、s1 后落（乱序）；串行化保证 s1→s2。
+    const firstStarted = deferred()
+    const releaseFirst = deferred()
     invoke.mockImplementation((_cmd?: string, args?: { save?: SaveRecord }) => {
       const id = args?.save?.id
       if (!id) return Promise.resolve(undefined)
-      const delay = id === 's1' ? 30 : 0
-      return new Promise((res) => setTimeout(() => { order.push(id); res(undefined) }, delay))
+      order.push(id)
+      if (id === 's1') {
+        firstStarted.resolve()
+        return releaseFirst.promise
+      }
+      return Promise.resolve(undefined)
     })
     const s1 = { ...save, id: 's1' }
     const s2 = { ...save, id: 's2' }
     const p1 = writeSaveSerial('book', s1)
     const p2 = writeSaveSerial('book', s2)
-    await Promise.all([p1, p2])
+
+    await firstStarted.promise
+    let completion: PromiseSettledResult<void>[] = []
+    try {
+      expect(order).toEqual(['s1'])
+      expect(invoke).toHaveBeenCalledTimes(1)
+    } finally {
+      // 回归让上方断言 RED 时也要放行首任务，免残留队列污染后续同 story 用例。
+      releaseFirst.resolve()
+      completion = await Promise.allSettled([p1, p2])
+    }
+    expect(completion).toEqual([
+      { status: 'fulfilled', value: undefined },
+      { status: 'fulfilled', value: undefined },
+    ])
     expect(order).toEqual(['s1', 's2'])
   })
 

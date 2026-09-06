@@ -93,13 +93,13 @@ describe('memoryGateway 项目文件（.kiw）与打开', () => {
     await expect(gw.readProject('/p')).rejects.toThrow('.kiw')
   })
 
-  it('newProject 在 <parent>/<sanitize名> 铺 <名>.kiw（原名入 manifest）+ main.kin', async () => {
+  it('newProject 只清洗项目目录，固定铺 project.kiw 并完整保留显示名', async () => {
     const gw = createMemoryGateway({ files: {} })
-    const dir = await gw.newProject('/loc', '雾港')
-    expect(dir).toBe('/loc/雾港')
-    const proj = await gw.readProject('/loc/雾港')
-    expect(proj.manifestFile).toBe('雾港.kiw')
-    expect(proj.manifest.name).toBe('雾港')
+    const dir = await gw.newProject('/loc', '帝/心:之刃')
+    expect(dir).toBe('/loc/帝心之刃')
+    const proj = await gw.readProject(dir)
+    expect(proj.manifestFile).toBe('project.kiw')
+    expect(proj.manifest.name).toBe('帝/心:之刃')
     expect(proj.manifest.entry).toBe('main.kin')
   })
 
@@ -112,7 +112,7 @@ describe('memoryGateway 项目文件（.kiw）与打开', () => {
   })
 
   it('newProject 目标已存在 → 抛错、不覆盖', async () => {
-    const gw = createMemoryGateway({ files: { '/loc/雾港/雾港.kiw': 'OLD' } })
+    const gw = createMemoryGateway({ files: { '/loc/雾港/project.kiw': 'OLD' } })
     await expect(gw.newProject('/loc', '雾港')).rejects.toThrow('已存在')
   })
 
@@ -121,7 +121,7 @@ describe('memoryGateway 项目文件（.kiw）与打开', () => {
     expect(await gw.pickDirectory()).toBe('/loc')
   })
 
-  it('自动迁移：打开旧 kiny.json 项目 → 重命名为 <项目名>.kiw', async () => {
+  it('旧 kiny.json 打开和改显示名后仍原位使用 kiny.json', async () => {
     const gw = createMemoryGateway({
       files: {
         '/p/kiny.json': JSON.stringify({ name: '故事', version: '1', engine: '0.1.0', entry: 'main.kin' }),
@@ -129,9 +129,11 @@ describe('memoryGateway 项目文件（.kiw）与打开', () => {
       },
     })
     const proj = await gw.readProject('/p')
-    expect(proj.manifestFile).toBe('故事.kiw') // 已迁移
-    // 再次打开：磁盘上已是 .kiw，稳定定位同一文件、不再迁移。
-    expect((await gw.readProject('/p')).manifestFile).toBe('故事.kiw')
+    expect(proj.manifestFile).toBe('kiny.json')
+    await gw.writeManifest('/p', { ...proj.manifest, name: '新名字' }, proj.manifestFile)
+    const reopened = await gw.readProject('/p')
+    expect(reopened.manifestFile).toBe('kiny.json')
+    expect(reopened.manifest.name).toBe('新名字')
   })
 
   it('pickProjectFile 返回注入的父目录', async () => {

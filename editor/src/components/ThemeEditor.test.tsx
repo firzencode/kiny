@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent, cleanup } from '@testing-library/react'
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { ThemeEditor } from './ThemeEditor'
 import { THEME_PRESETS } from '../theme/presets'
@@ -48,6 +48,16 @@ describe('ThemeEditor 双模', () => {
 })
 
 describe('ThemeEditor 写回（定点替换）', () => {
+  it('背景模糊与亮度以数值控件写回 px / 无单位值', () => {
+    const { onChange } = setup()
+    fireEvent.change(screen.getByLabelText('底图模糊'), { target: { value: '4' } })
+    expect(onChange.mock.calls[0][0]).toContain('--kiny-bg-blur: 4px;')
+    cleanup()
+    const brightness = setup().onChange
+    fireEvent.change(screen.getByLabelText('底图亮度'), { target: { value: '0.8' } })
+    expect(brightness.mock.calls[0][0]).toContain('--kiny-bg-brightness: 0.8;')
+  })
+
   it('改颜色 → 只替换该 token 的值，注释与其它行逐字保留', () => {
     const { onChange } = setup()
     fireEvent.change(screen.getByLabelText('页面底色'), { target: { value: '#ffffff' } })
@@ -123,9 +133,11 @@ describe('ThemeEditor 表达力落差', () => {
     expect(screen.getByText(/还有 2 处自定义样式/)).toBeInTheDocument()
   })
 
-  it('表外的 --kiny- 变量单独点出来（可能是自定义的，也可能是拼错的——不替作者下结论）', () => {
+  it('表外的 --kiny- 变量显示具体名称（可能是自定义的，也可能是拼错的——不替作者下结论）', () => {
     setup(css)
-    expect(screen.getByText(/有 1 个/)).toHaveTextContent('变量不在本页的表里')
+    const warning = screen.getByText(/有 1 个/)
+    expect(warning).toHaveTextContent('变量不在本页的表里')
+    expect(within(warning).getByText('--kiny-txet')).toBeInTheDocument()
   })
 
   it('没有未覆盖内容时两条提示都不显示', () => {
@@ -149,7 +161,7 @@ describe('ThemeEditor 表达力落差', () => {
 describe('ThemeEditor 进阶分组（默认 css 里能调的，GUI 里都能调）', () => {
   const openAdvanced = () => userEvent.click(screen.getByRole('button', { name: /进阶/ }))
 
-  it('默认收起：不懂 css 的作者一眼只看见常用的六项', () => {
+  it('默认收起：不懂 css 的作者先看见配色、排印与背景常用项', () => {
     setup()
     expect(screen.getByRole('button', { name: /进阶/ })).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByLabelText('按钮描边')).not.toBeInTheDocument()

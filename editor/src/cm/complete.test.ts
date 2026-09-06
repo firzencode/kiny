@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { COMMAND_NAMES as ENGINE_COMMAND_NAMES } from '@kiny/engine'
-import { matchCommand, matchDivert, matchVariable, currentKnotAt, variablesInScope, COMMAND_NAMES } from './complete'
+import { COMMAND_CATALOG, COMMAND_NAMES as ENGINE_COMMAND_NAMES } from '@kiny/engine'
+import { matchCommand, matchDivert, matchVariable, currentKnotAt, variablesInScope, COMMAND_NAMES, commandCompletionOptions } from './complete'
 
 describe('matchCommand（@命令补全）', () => {
   // 补全清单派生自 engine，不手抄。这条锁住派生链通畅——其余用例都是拿清单和自己比，
@@ -13,6 +13,15 @@ describe('matchCommand（@命令补全）', () => {
     const m = matchCommand('@')!
     expect(m.options).toEqual(COMMAND_NAMES)
     expect(m.backup).toBe(0)
+  })
+  it('候选展示目录签名与用途，但 apply 仍只补命令名', () => {
+    expect(commandCompletionOptions()).toEqual(COMMAND_CATALOG.map((command) => ({
+      label: command.name,
+      type: 'keyword',
+      detail: command.signature,
+      info: command.description,
+      apply: command.name,
+    })))
   })
   it('@bgm_ 部分前缀：backup = 前缀长', () => {
     expect(matchCommand('@bgm_')!.backup).toBe(4)

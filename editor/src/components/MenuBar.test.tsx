@@ -26,6 +26,9 @@ function setup(over: Partial<ComponentProps<typeof MenuBar>> = {}) {
     onToggleView: vi.fn(),
     onSyntaxRef: vi.fn(),
     onSearchInFiles: vi.fn(),
+    onOpenCommandPalette: vi.fn(),
+    canInsertKinCommand: true,
+    insertKinCommandDisabledReason: null as string | null,
     onThemeRef: vi.fn(),
     onAbout: vi.fn(),
     onReportIssue: vi.fn(),
@@ -168,6 +171,23 @@ describe('MenuBar', () => {
     await openMenu('视图')
     await userEvent.click(await screen.findByRole('menuitem', { name: '设置...' }))
     expect(p.onOpenSettings).toHaveBeenCalled()
+  })
+
+  it('编辑菜单：插入 Kin 命令与注册表快捷键同源', async () => {
+    const p = setup()
+    await openMenu('编辑')
+    const item = await screen.findByRole('menuitem', { name: '插入 Kin 命令…' })
+    expect(item.textContent).toContain('Ctrl+Shift+P')
+    await userEvent.click(item)
+    expect(p.onOpenCommandPalette).toHaveBeenCalled()
+  })
+
+  it('不可插入时菜单项保留但禁用并说明原因', async () => {
+    setup({ canInsertKinCommand: false, insertKinCommandDisabledReason: '请先打开 Kin 脚本' })
+    await openMenu('编辑')
+    const item = await screen.findByRole('menuitem', { name: '插入 Kin 命令…' })
+    expect(item).toHaveAttribute('aria-disabled', 'true')
+    expect(item).toHaveAttribute('title', '请先打开 Kin 脚本')
   })
 
   it('视图菜单：放大字号 → onZoomIn（占位已接通、不再 disabled）', async () => {

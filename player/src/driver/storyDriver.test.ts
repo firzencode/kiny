@@ -40,6 +40,19 @@ function logSpans(s: PlayState, n: number) {
 }
 
 describe('advance', () => {
+  it('bg_show treatment 经命令流进入最终 PlayState，并跨 clear 保留背景', () => {
+    const kin = `@bg_show("scene.jpg", "no_blur")
+旧文。
+@clear()
+新文。
+* [继续] -> END
+`
+    const { state } = advance(makeStory(kin), initialState, RESOLVE)
+    expect(state.host.bgTreatment).toBe('no_blur')
+    expect(state.host.bg).toBe('demo/assets/scene.jpg')
+    expect(state.log).toEqual([{ kind: 'narration', spans: [{ text: '新文。' }] }])
+  })
+
   it('推进到选项前：text 进 log、command 改 host、停在 choices；无 @sfx 时 sfx 为空', () => {
     const { state: s, sfx } = advance(makeStory(KIN), initialState, RESOLVE)
     expect(s.log).toEqual([{ kind: 'narration', spans: [{ text: '开场白。' }] }])

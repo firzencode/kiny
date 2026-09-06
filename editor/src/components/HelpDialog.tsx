@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { tokenizeLine } from '../syntax/kin'
 import bannerUrl from '../assets/banner.png'
+import { COMMAND_CATALOG } from '@kiny/engine'
 
 export type HelpScreen = 'about' | 'syntax' | 'theme'
 
@@ -45,11 +46,16 @@ interface Section {
   code: string
 }
 
+/** 短签名、模板与一句话用途只投影 engine 目录；长篇语义说明仍在后续各节。 */
+const COMMAND_REFERENCE_SOURCE = COMMAND_CATALOG
+  .map((command) => `${command.template} // ${command.signature} — ${command.description}`)
+  .join('\n')
+
 const SECTIONS: Section[] = [
   // ---------- 结构 ----------
   { cat: '结构', id: 'project', gl: '/', zh: '项目结构', en: 'Project',
-    desc: '项目根放 <code>kiny.json</code>（<code>name</code> / <code>version</code> / <code>engine</code> / <code>entry</code> 四个必需字段）。引擎自动递归扫描根下所有 <code>.kin</code>，无需 <code>INCLUDE</code>；所有文件共享同一全局节点命名空间。入口文件里第一个节点之前的整段是全局「开场」，故事从这里开始播放。',
-    code: 'my-story/\n  kiny.json        // 项目元数据（必需）\n  main.kin         // 入口文件（entry 指向它）\n  chapters/        // 分目录纯属作者偏好\n    city.kin\n  assets/          // 图 / 音（可选）' },
+    desc: '新项目根使用固定文件名 <code>project.kiw</code>（<code>name</code> / <code>version</code> / <code>engine</code> / <code>entry</code> 四个必需字段）；项目显示名保存在 <code>name</code> 中。既有单一任意名 <code>.kiw</code> 与 <code>kiny.json</code> 仍可原位打开。引擎自动递归扫描根下所有 <code>.kin</code>，无需 <code>INCLUDE</code>；所有文件共享同一全局节点命名空间。入口文件里第一个节点之前的整段是全局「开场」，故事从这里开始播放。',
+    code: 'my-story/\n  project.kiw      // 项目元数据（必需）\n  main.kin         // 入口文件（entry 指向它）\n  chapters/        // 分目录纯属作者偏好\n    city.kin\n  assets/          // 图 / 音（可选）' },
   { cat: '结构', id: 'knot', gl: '===', zh: '节点', en: 'Knot',
     desc: '故事的最小跳转单位。声明用对称三等号 <code>=== 名字 ===</code>（左右各 3 个，不接受 2 或 4 个）。名字可中文、不含空格，<b>全局唯一</b>。执行到底部无跳转会告警 —— 没有隐式 fall-through。',
     code: '=== 雾港开场 ===\n雾从港口涌上来，遮住了路灯。\n你站在码头边。\n-> 出发前\n\n=== 客栈 ===\n你推开了客栈的门，暖气扑面而来。\n-> END' },
@@ -123,7 +129,10 @@ const SECTIONS: Section[] = [
   // ---------- 宿主 ----------
   { cat: '宿主', id: 'cmd', gl: '@', zh: '内置命令', en: 'Command',
     desc: '<code>@命令(参数)</code> 独占一行、行首顶格，向宿主（编辑器 / 阅读器）下达副作用指令，<b>不产出叙事文本</b>。参数是 JS 表达式（可动态），资源用项目根相对路径。引擎只认内置命令集，未知命令报错。',
-    code: '@bg_show("assets/tavern_interior.jpg")  // 显示背景图\n@bg_hide()                              // 隐藏背景图\n@bgm_play("assets/tavern_loop.mp3")     // 播放背景音乐\n@bgm_pause()  @bgm_stop()               // 暂停 / 停止' },
+    code: COMMAND_REFERENCE_SOURCE },
+  { cat: '宿主', id: 'background', gl: '@▣', zh: '背景呈现', en: 'Background',
+    desc: '<code>@bg_show(图, "no_blur")</code> 只取消当前这一张背景的模糊；下一次省略第二参数或 <code>@bg_hide()</code> 都回到主题设置，亮度与遮罩不受影响。全局模糊和亮度在作品主题里调 <code>--kiny-bg-blur</code> / <code>--kiny-bg-brightness</code>。背景处理与 <code>@step_mode</code> / <code>@scroll_mode</code> 正交，不会暗改正文推进或阅读视角。',
+    code: '@bg_show("assets/closeup.jpg", "no_blur")\n\n// 推进节奏仍单独决定\n@step_mode("line")\n\n@bg_show("assets/fog.jpg")  // 重新使用主题模糊' },
   { cat: '宿主', id: 'img', gl: '@🖼', zh: '正文插图', en: 'Illustration',
     desc: '<code>@img(路径 [, 替代文字] [, 类名])</code> 在正文流里插一张图——插画、分隔图、场景小图。插图是<b>正文流里的一条内容</b>：随正文滚动、留在阅读历史里、<code>"line"</code> 模式下独占一次点击、<code>@clear()</code> 时随正文一并清除。与全屏背景层 <code>@bg_show</code> 是两回事——一条在流里往下走，一张在底下不动。<b>路径</b>用项目根相对路径（与 <code>@bg_show</code> 同规则）；<b>替代文字</b>是图片的 alt，省略则按装饰性图片处理，加载失败时浏览器显示它；<b>类名</b>是交给作品 css 的样式钩子，规则同 <code>&lt;class=名&gt;</code>，渲染时加 <code>kin-</code> 前缀。三个参数都可用变量。<b>尺寸 / 边框 / 间距归作品主题</b>：每张插图恒带基线类名 <code>.kin-illustration</code>，播放层只保证「不溢出阅读列、块级居中」这条底线，其余在你的 <code>.css</code> 里写（见「作品主题」页）。没有 <code>@img_hide</code>——插图是流里的内容，要清屏用 <code>@clear()</code>。',
     code: '她推开门。\n@img("assets/tavern.jpg", "昏暗的酒馆内景")\n炉火还没灭。\n\n@img("assets/divider.png")            // 装饰性分隔图，无需替代文字\n@img("assets/map.jpg", "王国地图", "wide")  // 交给 .kin-wide 放大排版' },

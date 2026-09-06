@@ -34,6 +34,10 @@ export interface MenuBarProps {
   onSyntaxRef: () => void
   /** 打开项目级搜索面板（侧栏「搜索」段），并聚焦搜索框。 */
   onSearchInFiles: () => void
+  /** 打开 Kin 语言命令面板。 */
+  onOpenCommandPalette: (origin?: HTMLElement) => void
+  canInsertKinCommand: boolean
+  insertKinCommandDisabledReason: string | null
   /** 打开「作品主题参考」（css token / class 契约 / 字体用法）。 */
   onThemeRef: () => void
   onAbout: () => void
@@ -68,7 +72,8 @@ interface Item {
   disabled?: boolean
   check?: boolean
   sep?: boolean
-  act?: () => void
+  act?: (origin?: HTMLElement) => void
+  title?: string
   /** 子菜单项（如「最近打开」）；有则悬停展开、本项自身不触发 act。 */
   sub?: { label: string; act: () => void }[]
 }
@@ -121,6 +126,7 @@ export function MenuBar(p: MenuBarProps) {
         { label: '粘贴', sc: scFor('paste'), act: () => p.onEdit('paste') },
         { label: '全选', sc: scFor('selectAll'), act: () => p.onEdit('selectAll') },
         { sep: true },
+        { label: '插入 Kin 命令…', sc: scFor('insertKinCommand'), disabled: !p.canInsertKinCommand, title: p.insertKinCommandDisabledReason ?? undefined, act: p.onOpenCommandPalette },
         { label: '查找...', sc: 'Ctrl+F', disabled: true },
         { label: '在项目中搜索...', sc: scFor('searchInFiles'), disabled: !p.projectName, act: p.onSearchInFiles },
         { label: '跳转到节点...', sc: 'Ctrl+P', disabled: true },
@@ -191,9 +197,13 @@ export function MenuBar(p: MenuBarProps) {
                     className={'menu-item' + (it.disabled ? ' disabled' : '')}
                     role="menuitem"
                     aria-disabled={it.disabled ? 'true' : undefined}
-                    onClick={() => {
+                    title={it.title}
+                    onClick={(event) => {
                       if (it.disabled) return
-                      it.act?.()
+                      // 下拉项随菜单关闭而卸载；把仍常驻的菜单标题交给模态层恢复焦点。
+                      const origin = event.currentTarget.closest('.menu-root')?.querySelector<HTMLElement>('.menu-title')
+                        ?? event.currentTarget
+                      it.act?.(origin)
                       setOpen(null)
                     }}
                   >

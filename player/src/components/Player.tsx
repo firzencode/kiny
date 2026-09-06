@@ -78,7 +78,7 @@ export function Player({
   const view = useMemo(() => applyCharactersToView(state, characters), [state, characters])
   return (
     <div className="player">
-      <BackgroundLayer src={state.host.bg} />
+      <BackgroundLayer src={state.host.bg} treatment={state.host.bgTreatment} />
       <AudioController bgm={state.host.bgm} muted={muted} />
       <SfxController sfx={sfx} muted={muted} />
       <AudioToggle muted={muted} onToggle={() => setMuted((m) => !m)} />

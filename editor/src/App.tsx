@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { resolveStart, validFont } from '@kiny/engine'
-import type { ValidatedProgram } from '@kiny/engine'
+import type { KinCommandDescriptor, ValidatedProgram } from '@kiny/engine'
 import { discoverAssets, buildProjectCss, scopeCss, familyOf, parseCharacters, CHARACTERS_FILE } from '@kiny/player'
 import type { PlayState, ResolveAsset, InteractionStep, AssetIssue } from '@kiny/player'
 import type { FileGateway, Manifest } from './files/gateway'
-import { defaultKipName, defaultWebpageDirName, buildProjectData, newStoryId, projectFileName, isTextFile, isThemeFile, isCharactersFile, isKinFile } from './files/gateway'
+import { defaultKipName, defaultWebpageDirName, buildProjectData, newStoryId, isTextFile, isThemeFile, isCharactersFile, isKinFile } from './files/gateway'
 import { editorReducer, initialEditorState, anyDirty, activeBuffer } from './state/editorReducer'
 import { useDebouncedValidation, type ValidationOutcome } from './hooks/useDebouncedValidation'
 import { createIncrementalValidator, kinSourcesOf } from './validate/validate'
@@ -17,6 +17,8 @@ import { Explorer } from './components/Explorer'
 import { TabBar } from './components/TabBar'
 import { Outline } from './components/Outline'
 import { TodoPanel } from './components/TodoPanel'
+import { FavoriteCommands } from './components/FavoriteCommands'
+import { CommandPalette } from './components/CommandPalette'
 import { SearchDialog } from './components/SearchDialog'
 import { searchProject, applyReplace, groupMatchesByFile, type Match, type SearchOptions, type SearchOutcome } from './search/projectSearch'
 import { makeBulkEdit, planUndo, type BulkEdit } from './edits/bulkEdit'
@@ -62,6 +64,7 @@ import { loadSession, saveSession, resolveSession, listRecentProjects, removeSes
 import { LaunchScreen, type RecentProject } from './components/LaunchScreen'
 import { RemoveRecentDialog } from './components/RemoveRecentDialog'
 import { logErrorEntry, ErrorDetailsDialog } from '@kiny/error-report'
+import { defaultFavoriteCommandNames } from './commands/catalog'
 
 // 确定性模式的固定种子（默认行为）。随机模式下由 randomSeed() 每次 ↺ 重掷。
 const SESSION_SEED = 0x5eed
@@ -196,6 +199,12 @@ export function App({ gateway }: { gateway: FileGateway }) {
   const [searchOutcome, setSearchOutcome] = useState<SearchOutcome>(EMPTY_SEARCH)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchFocusToken, setSearchFocusToken] = useState(0)
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+  const [commandPaletteFocusToken, setCommandPaletteFocusToken] = useState(0)
+  const commandPaletteOpenRef = useRef(false)
+  const commandPaletteOriginRef = useRef<HTMLElement | null>(null)
+  const commandPaletteTargetRef = useRef<{ projectDir: string; path: string } | null>(null)
+  commandPaletteOpenRef.current = commandPaletteOpen
   // 最近一次批量改动（供一次性撤销）与撤销后的说明。多文件改动没法靠 CodeMirror 的
   // undo——没打开的文件根本没有编辑器实例。
   const [lastBulkEdit, setLastBulkEdit] = useState<BulkEdit | null>(null)
@@ -857,6 +866,56 @@ export function App({ gateway }: { gateway: FileGateway }) {
   const onThemeRef = () => setHelp('theme')
   const onReportIssue = () => setShowErrorDetails(true)
   const onOpenSettings = () => setSettingsOpen(true)
+  const favoriteCommandNames = settings.favoriteCommands ?? defaultFavoriteCommandNames()
+  const commandInsertDisabledReason = ai.running
+    ? 'AI 正在修改，编辑器暂时只读'
+    : state.projectDir === null || active === null || !isKinFile(active.path)
+      ? '请先打开 Kin 脚本'
+      : null
+  const restoreCommandPaletteOrigin = () => {
+    const origin = commandPaletteOriginRef.current
+    commandPaletteOriginRef.current = null
+    setTimeout(() => { if (origin?.isConnected) origin.focus() }, 0)
+  }
+  const closeCommandPalette = (restoreFocus = true) => {
+    setCommandPaletteOpen(false)
+    commandPaletteTargetRef.current = null
+    if (restoreFocus) restoreCommandPaletteOrigin()
+    else commandPaletteOriginRef.current = null
+  }
+  const onOpenCommandPalette = (origin?: HTMLElement) => {
+    if (commandInsertDisabledReason !== null || editorRef.current === null) return
+    if (!commandPaletteOpenRef.current) {
+      if (state.projectDir === null || active === null) return
+      commandPaletteOriginRef.current = origin ?? document.activeElement as HTMLElement | null
+      commandPaletteTargetRef.current = { projectDir: state.projectDir, path: active.path }
+    }
+    setCommandPaletteOpen(true)
+    setCommandPaletteFocusToken((token) => token + 1)
+  }
+  const onInsertKinCommand = (command: KinCommandDescriptor) => {
+    // 最后一刻重新检查冻结目标，避免面板打开后切档/切项目/进入只读时写入另一 editor。
+    const target = commandPaletteTargetRef.current
+    const paletteTargetChanged = commandPaletteOpenRef.current && (target === null
+      || target.projectDir !== state.projectDir || target.path !== active?.path)
+    if (commandInsertDisabledReason !== null || paletteTargetChanged
+      || editorRef.current?.insertCommand(command) !== true) {
+      closeCommandPalette()
+      return
+    }
+    closeCommandPalette(false)
+  }
+  const onToggleFavoriteCommand = (name: string) => setSettings((current) => {
+    const names = current.favoriteCommands ?? defaultFavoriteCommandNames()
+    return { ...current, favoriteCommands: names.includes(name) ? names.filter((item) => item !== name) : [...names, name] }
+  })
+  useEffect(() => {
+    const target = commandPaletteTargetRef.current
+    const targetChanged = target === null || target.projectDir !== state.projectDir || target.path !== active?.path
+    if (commandPaletteOpen && (commandInsertDisabledReason !== null || targetChanged)) closeCommandPalette()
+    // closeCommandPalette 只消费当前 origin；依赖保持为真实失效条件/目标身份，避免普通 rerender 抢焦点。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [commandPaletteOpen, commandInsertDisabledReason, state.projectDir, active?.path])
   const onSaveSettings = (next: Settings, nextTheme: ThemeState, nextAi: AiConfig) => {
     setSettings(clampSettings(next))
     setActiveThemeId(nextTheme.activeThemeId)
@@ -867,36 +926,18 @@ export function App({ gateway }: { gateway: FileGateway }) {
   const onCancelSettings = () => setSettingsOpen(false)
   const onOpenProjectSettings = () => setProjectSettingsOpen(true)
   const onCancelProjectSettings = () => setProjectSettingsOpen(false)
-  // 保存项目设置：写 manifest；改项目名时连带 rename manifest 文件（失败即中止、盘无改动）。
+  // 保存项目设置：只原位写回实际定位的 manifestFile；显示名不参与文件命名。
   const onSaveProjectSettings = async (draft: Manifest) => {
     const dir = state.projectDir
-    const cur = state.manifest
     const curFile = state.manifestFile
-    if (!dir || !cur || !curFile) return
-    const target = projectFileName(draft.name)
-    const renamed = target !== curFile
+    if (!dir || !state.manifest || !curFile) return
     try {
-      if (renamed) {
-        // 目标名已存在（renamePath 带 exists 检查）或 IO 失败 → 抛错，检查在改动之前故盘无改动。
-        await gateway.renamePath(dir, curFile, target)
-        try {
-          await gateway.writeManifest(dir, draft, target)
-        } catch {
-          // 罕见：rename 已成、write 未成。文件已在新名下（内容仍旧），manifestFile 须跟到 target
-          // 避免后续写回旧名；manifest 内容保持 cur（磁盘未更新）。弹窗留驻等重试。
-          dispatch({ type: 'manifest_updated', manifest: cur, manifestFile: target, projectDir: dir })
-          setNotice('项目文件已重命名，但写入内容失败，请重试保存')
-          return
-        }
-        dispatch({ type: 'manifest_updated', manifest: draft, manifestFile: target, projectDir: dir })
-      } else {
-        await gateway.writeManifest(dir, draft, curFile)
-        dispatch({ type: 'manifest_updated', manifest: draft, manifestFile: curFile, projectDir: dir })
-      }
+      await gateway.writeManifest(dir, draft, curFile)
+      dispatch({ type: 'manifest_updated', manifest: draft, manifestFile: curFile, projectDir: dir })
       setProjectSettingsOpen(false)
       setNotice('项目设置已保存', 'success')
     } catch (e) {
-      // 含改名目标已存在的冲突：报错、盘无改动、弹窗留驻（draft 保留）。
+      // 写入失败不更新内存态，弹窗留驻并保留本地 draft。
       setNotice(`保存项目设置失败：${errMsg(e)}`)
     }
   }
@@ -917,6 +958,7 @@ export function App({ gateway }: { gateway: FileGateway }) {
     openProject: () => { void onOpenProject() },
     newFile: () => setNewFileToken((t) => t + 1),
     searchInFiles: () => onSearchInFilesRef.current(),
+    insertKinCommand: () => onOpenCommandPalette(),
     save: () => { void onSave() },
     saveAll: () => { void onSaveAll() },
     // 语法帮助 / 设置随 workbench 挂载：无项目（启动页）时不触发，否则下次进项目弹窗意外弹出。
@@ -938,14 +980,28 @@ export function App({ gateway }: { gateway: FileGateway }) {
       if (!combo) return
       const id = globalDispatchRef.current.get(combo)
       if (!id) return
+      // Kin 命令面板是模态层：其它已注册全局命令全部截断；再次唤起只重聚焦并全选查询。
+      if (commandPaletteOpenRef.current) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (id === 'insertKinCommand') commandHandlersRef.current[id]()
+        return
+      }
       // 搜索弹窗开着时焦点在输入框里：只放行「再按一次重新聚焦」，其余全局命令一律不派发
       // （否则在框里打字时一个 Ctrl+N 就把新建项目弹出来了）。
-      if (searchOpenRef.current && id !== 'searchInFiles') return
+      if (searchOpenRef.current && id !== 'searchInFiles') {
+        e.preventDefault()
+        e.stopPropagation()
+        return
+      }
       e.preventDefault()
+      e.stopPropagation()
       commandHandlersRef.current[id]()
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    // capture 先于 CodeMirror keymap：否则 Mod+Shift+P 会先触发 CM 的 selectParentSyntax，
+    // 面板打开后再插入就会误替换整篇文档。
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
   }, [])
 
   const onJumpDiagnostic = (file: string, line: number) => {
@@ -1101,6 +1157,9 @@ export function App({ gateway }: { gateway: FileGateway }) {
         onExit={requestExit}
         onEdit={(cmd) => editorRef.current?.exec(cmd)}
         onSearchInFiles={onSearchInFiles}
+        onOpenCommandPalette={onOpenCommandPalette}
+        canInsertKinCommand={commandInsertDisabledReason === null}
+        insertKinCommandDisabledReason={commandInsertDisabledReason}
         onSetTheme={setPresetTheme}
         onToggleView={(key) => setView((v) => ({ ...v, [key]: !v[key] }))}
         onSyntaxRef={onSyntaxRef}
@@ -1206,6 +1265,17 @@ export function App({ gateway }: { gateway: FileGateway }) {
               onJump={(line) => { setCaretLine(line); setActiveLine(line) }}
               collapsed={view.outlineCollapsed}
               onToggleCollapse={() => setView((v) => ({ ...v, outlineCollapsed: !v.outlineCollapsed }))}
+            />
+            <FavoriteCommands
+              names={favoriteCommandNames}
+              enabled={commandInsertDisabledReason === null}
+              disabledReason={commandInsertDisabledReason}
+              collapsed={view.commandsCollapsed}
+              onToggleCollapse={() => setView((v) => ({ ...v, commandsCollapsed: !v.commandsCollapsed }))}
+              onInsert={onInsertKinCommand}
+              onOpenAll={onOpenCommandPalette}
+              onChange={(names) => setSettings((current) => ({ ...current, favoriteCommands: names }))}
+              onReset={() => setSettings((current) => ({ ...current, favoriteCommands: null }))}
             />
             <TodoPanel
               todos={todos}
@@ -1406,6 +1476,14 @@ export function App({ gateway }: { gateway: FileGateway }) {
         onReplaceFile={onReplaceFile}
         onReplaceAll={() => { void onReplaceAll() }}
         onClose={() => setSearchOpen(false)}
+      />
+      <CommandPalette
+        open={commandPaletteOpen}
+        focusToken={commandPaletteFocusToken}
+        favoriteNames={favoriteCommandNames}
+        onToggleFavorite={onToggleFavoriteCommand}
+        onSelect={onInsertKinCommand}
+        onClose={() => closeCommandPalette()}
       />
       <HelpDialog screen={help} onClose={() => setHelp(null)} />
       <SettingsDialog

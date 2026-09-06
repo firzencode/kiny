@@ -1,6 +1,6 @@
 {
   "name": "kiny",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "private": true,
   "engines": {
     "node": ">=24"
@@ -24,7 +24,12 @@
     "test:editor": "npm --prefix editor test",
     "test:reader": "npm --prefix reader test",
     "test:shelf": "npm --prefix shelf test",
-    "test": "npm run test:engine && npm run test:player && npm run test:error-report && npm run test:viewer && npm run test:editor && npm run test:reader && npm run test:shelf",
+    "test:unit": "npm run test:engine && npm run test:player && npm run test:error-report && npm run test:viewer && npm run test:editor && npm run test:reader && npm run test:shelf",
+    "test": "npm run test:unit",
+    "test:rust:editor": "npm run build:core && node scripts/public/build-export-template.mjs --if-missing && cargo test --manifest-path editor/src-tauri/Cargo.toml --lib",
+    "test:rust:reader": "cargo test --manifest-path reader/src-tauri/Cargo.toml --lib",
+    "test:rust": "npm run test:rust:editor && npm run test:rust:reader",
+    "verify:full": "npm run build:core && npm run typecheck && npm run test:unit && npm run test:rust",
     "typecheck": "npm --prefix engine run typecheck && npm --prefix player run typecheck && npm --prefix error-report run typecheck && npm --prefix viewer run typecheck && npm --prefix editor run typecheck && npm --prefix reader run typecheck && npm --prefix shelf run typecheck",
     "dev:viewer": "node scripts/public/check-prereqs.mjs viewer && npm run build:core && npm --prefix viewer run dev",
     "dev:shelf": "node scripts/public/check-prereqs.mjs shelf && npm run build:core && npm --prefix shelf run dev",

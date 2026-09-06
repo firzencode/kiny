@@ -17,6 +17,13 @@ function mkSave(storyId: string, id: string, kind: SaveRecord['kind'] = 'manual'
   }
 }
 
+function deferred<T = void>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
 /** 绕过 store 直接塞一条记录（造形状非法的脏数据用）。 */
 async function putRaw(value: unknown): Promise<void> {
   const db = await openDb()
@@ -109,18 +116,26 @@ describe('saves store（IndexedDB）', () => {
   })
 
   it('clearStorySaves 与该书的写入同链（删档不插到在飞的写入之前，免留孤儿档）', async () => {
-    const order: string[] = []
-    let release!: () => void
-    const gate = new Promise<void>((r) => { release = r })
+    await writeSave('book', mkSave('book', 'a'))
+    const started = deferred()
+    const release = deferred()
     // 占住这本书的写链：模拟删书时仍在飞的一次 auto 写入
-    void serialize('book', async () => { await gate; order.push('写') })
+    const occupying = serialize('book', async () => {
+      started.resolve()
+      await release.promise
+    })
+    await started.promise
 
-    const cleared = clearStorySaves('book').then(() => { order.push('删') })
-    await new Promise((r) => setTimeout(r, 20)) // 不入队的实现足够在这段时间里抢先删完
-    release()
-    await cleared
-
-    expect(order).toEqual(['写', '删'])
+    const cleared = clearStorySaves('book')
+    try {
+      // 读事务是确定性 barrier：清档若绕过队列，它会先于后建的读事务完成。
+      expect((await listSaves('book')).map((s) => s.id)).toEqual(['a'])
+    } finally {
+      // 变异验证让上方断言 RED 时也必须放行队列，免得模块级链污染后续用例。
+      release.resolve()
+      await Promise.all([occupying, cleared])
+    }
+    expect(await listSaves('book')).toHaveLength(0)
   })
 
   it('clearStorySaves 清一书全部存档、不动别书', async () => {

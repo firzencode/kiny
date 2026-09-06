@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import type { OutputEvent } from '@kiny/engine'
-import { emptyHost, applyCommand, applyPanel, DEFAULT_TEXT_SPEED, DEFAULT_TEXT_FADE, type ResolveAsset } from './commands'
+import {
+  emptyHost, applyCommand, applyPanel, effectiveBgTreatment,
+  DEFAULT_TEXT_SPEED, DEFAULT_TEXT_FADE, type ResolveAsset,
+} from './commands'
 
 const cmd = (name: string, args: unknown[]): Extract<OutputEvent, { kind: 'command' }> => ({
   kind: 'command', name, args,
@@ -9,11 +12,19 @@ const RESOLVE: ResolveAsset = (name) => 'demo/assets/' + name
 
 describe('applyCommand', () => {
   it('bg_show 设背景图 URL（经 resolveAsset）', () => {
-    expect(applyCommand(emptyHost, cmd('bg_show', ['harbor.jpg']), RESOLVE).bg).toBe('demo/assets/harbor.jpg')
+    expect(applyCommand(emptyHost, cmd('bg_show', ['harbor.jpg']), RESOLVE)).toMatchObject({
+      bg: 'demo/assets/harbor.jpg', bgTreatment: 'theme',
+    })
   })
-  it('bg_hide 清背景', () => {
-    const shown = applyCommand(emptyHost, cmd('bg_show', ['a.jpg']), RESOLVE)
-    expect(applyCommand(shown, cmd('bg_hide', []), RESOLVE).bg).toBeNull()
+  it('bg_show no_blur 只作用于当前背景；省略或非法值下一张复位 theme', () => {
+    const clear = applyCommand(emptyHost, cmd('bg_show', ['a.jpg', 'no_blur']), RESOLVE)
+    expect(clear.bgTreatment).toBe('no_blur')
+    expect(applyCommand(clear, cmd('bg_show', ['b.jpg']), RESOLVE).bgTreatment).toBe('theme')
+    expect(applyCommand(clear, cmd('bg_show', ['c.jpg', 'sharp']), RESOLVE).bgTreatment).toBe('theme')
+  })
+  it('bg_hide 清背景并复位局部 treatment', () => {
+    const shown = applyCommand(emptyHost, cmd('bg_show', ['a.jpg', 'no_blur']), RESOLVE)
+    expect(applyCommand(shown, cmd('bg_hide', []), RESOLVE)).toMatchObject({ bg: null, bgTreatment: 'theme' })
   })
   it('bgm_play 设音乐意图为 playing', () => {
     expect(applyCommand(emptyHost, cmd('bgm_play', ['loop.mp3']), RESOLVE).bgm).toEqual({
@@ -40,6 +51,22 @@ describe('applyCommand', () => {
   })
   it('默认 host：scrollMode=auto（不写 @scroll_mode 的作品行为一字不变）', () => {
     expect(emptyHost.scrollMode).toBe('auto')
+  })
+  it('默认 host：bgTreatment=theme', () => {
+    expect(emptyHost.bgTreatment).toBe('theme')
+  })
+  it('老存档缺字段时按 theme 读取', () => {
+    const legacy = { ...emptyHost, bgTreatment: undefined }
+    expect(effectiveBgTreatment(legacy)).toBe('theme')
+  })
+  it('背景 treatment 与其它呈现状态正交', () => {
+    const configured = {
+      ...emptyHost, stepMode: 'line' as const, scrollMode: 'manual' as const,
+      textSpeed: 17, textFade: 41, bg: 'old', bgTreatment: 'no_blur' as const,
+    }
+    expect(applyCommand(configured, cmd('bg_show', ['new.jpg']), RESOLVE)).toEqual({
+      ...configured, bg: 'demo/assets/new.jpg', bgTreatment: 'theme',
+    })
   })
   it('scroll_mode("manual") 切到手动，视角归读者', () => {
     expect(applyCommand(emptyHost, cmd('scroll_mode', ['manual']), RESOLVE).scrollMode).toBe('manual')

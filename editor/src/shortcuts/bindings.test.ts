@@ -46,7 +46,7 @@ describe('shortcuts/bindings', () => {
   it('commandUsing：候选组合被他命令占用则返回该命令', () => {
     expect(commandUsing('Mod+O', 'save', {})).toBe('openProject')
     expect(commandUsing('Mod+S', 'save', {})).toBe(null) // 自己占用不算
-    expect(commandUsing('Mod+Shift+P', 'save', {})).toBe(null) // 无人用
+    expect(commandUsing('Mod+Shift+J', 'save', {})).toBe(null) // 无人用
   })
 
   it('dispatchMap global：只含 global 域、组合→id', () => {

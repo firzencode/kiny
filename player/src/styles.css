@@ -12,6 +12,8 @@
   --kiny-prose-size: 1.05rem;                               /* 正文字号 */
   --kiny-prose-line-height: 1.9;                            /* 正文行高 */
   --kiny-content-max-width: 680px;                          /* 阅读栏宽 */
+  --kiny-bg-blur: 2px;                                      /* 氛围底图模糊半径 */
+  --kiny-bg-brightness: .6;                                 /* 氛围底图亮度 */
   --kiny-bg-overlay: rgba(10, 14, 20, .55);                 /* 氛围底图压暗遮罩（无底图时不生效） */
   --kiny-control-bg: rgba(255, 255, 255, .06);              /* 选项按钮 / 输入框底色 */
   --kiny-control-bg-hover: rgba(255, 255, 255, .14);
@@ -30,8 +32,11 @@
 .bg-layer {
   position: fixed; inset: 0; z-index: 0;
   background-size: cover; background-position: center;
-  filter: blur(3px) brightness(.45); transition: background-image .6s ease;
+  --kiny-effective-bg-blur: var(--kiny-bg-blur);
+  filter: blur(var(--kiny-effective-bg-blur)) brightness(var(--kiny-bg-brightness));
+  transition: background-image .6s ease;
 }
+.bg-layer[data-treatment="no_blur"] { --kiny-effective-bg-blur: 0px; }
 /* 底图的色罩，**另起一层**、且只在有底图时由 BackgroundLayer 渲染（见该组件注释）。
    两条都不能省：① 塞进 .bg-layer 当伪元素会被那一层的 filter 连带压暗，作者写的
    --kiny-bg-overlay 就不等于实际罩色；② 没有底图时若仍铺这一层，页面底色会被它罩住
@@ -89,7 +94,13 @@
 
 /* 正文插图（@img）：只给安全底线——不溢出阅读列、块级、水平居中。尺寸 / 边框 / 间距等外观
    归作品 css（覆盖 .kin-illustration 或作者自己的类名），与 @panel「默认无装饰」同哲学。 */
-.kin-illustration { display: block; max-width: 100%; height: auto; margin-inline: auto; }
+.kin-illustration { display: block; max-width: 100%; height: auto; margin-inline: auto;
+  transition: opacity 240ms ease; }
+:where(.kin-illustration)[data-visibility="pending"] { opacity: 0; }
+:where(.kin-illustration)[data-visibility="visible"] { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .kin-illustration { opacity: 1; transition: none; }
+}
 
 /* 正文分割线（@divider）。这里**必须**给完整默认外观——分割线本身就是装饰，没有外观它就不存在，
    故不套用 @panel / @img 的「只给安全底线」。取居中短线：读作叙事分隔而非界面分隔条，与

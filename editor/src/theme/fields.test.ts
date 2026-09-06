@@ -36,6 +36,12 @@ describe('FIELD_DEFAULTS 防漂移', () => {
     for (const f of THEME_FIELDS) expect(root, `GUI 有 ${f.name} 而 player 没有`).toHaveProperty(f.name)
   })
 
+  it('背景模糊、亮度与遮罩归入同一个常驻背景组', () => {
+    for (const name of ['--kiny-bg-blur', '--kiny-bg-brightness', '--kiny-bg-overlay']) {
+      expect(THEME_FIELDS.find((f) => f.name === name)?.group).toBe('背景')
+    }
+  })
+
   it('新建项目内置的 theme.css 模板覆盖常驻分组（打开即有得调；进阶项留给 GUI 显示默认值）', () => {
     const scan = scanThemeCss(STARTER_THEME_CSS)
     expect(scan.ok).toBe(true)
@@ -77,6 +83,7 @@ describe('toNumber', () => {
     expect(toNumber('1.05rem', 'rem')).toBe(1.05)
     expect(toNumber('680px', 'px')).toBe(680)
     expect(toNumber('1.9', '')).toBe(1.9)
+    expect(toNumber('.6', '')).toBe(0.6)
   })
   it('单位不符或表达不了 → null', () => {
     expect(toNumber('1.05em', 'rem')).toBeNull()

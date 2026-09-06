@@ -1,9 +1,22 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RichSpan } from '@kiny/engine'
 import type { LogEntry } from '../driver/storyDriver'
 import { RichText } from './RichText'
-import { RevealingLine, type AwaitKind } from './RevealingLine'
+import { RevealingLine, usePrefersReducedMotion, type AwaitKind } from './RevealingLine'
 import { liftLineClasses, spanClassName } from './spanClasses'
+
+// 每个 image LogEntry 代表一次独立的 @img 事件；属性完全相同也不能共用组件状态。
+// WeakMap 同时保证同一事件在无关重渲染中 key 稳定，并让被 @clear 丢弃的条目可自然回收。
+const illustrationKeys = new WeakMap<Extract<LogEntry, { kind: 'image' }>, number>()
+let nextIllustrationKey = 1
+
+function illustrationKey(entry: Extract<LogEntry, { kind: 'image' }>): number {
+  const hit = illustrationKeys.get(entry)
+  if (hit !== undefined) return hit
+  const key = nextIllustrationKey++
+  illustrationKeys.set(entry, key)
+  return key
+}
 
 /** 打字机揭示绑定：给 StoryLog 的**最新一行**逐字揭示 + 淡入；不传则全部静态呈现。 */
 export interface RevealBinding {
@@ -104,7 +117,9 @@ export function StoryLog({ entries, reveal, autoScroll = true, onContentGrow }: 
             reveal={reveal && i === latestContent ? reveal : undefined}
           />
         ) : e.kind === 'image' ? (
-          <Illustration key={i} entry={e} onLoad={grew} />
+          // `@clear` 后新图常重新落在同一下标，且可能与旧图属性完全相同；事件身份让它重新 mount，
+          // 同一事件的无关重算则保持稳定。
+          <Illustration key={`image:${illustrationKey(e)}`} entry={e} onLoad={grew} />
         ) : e.kind === 'divider' ? (
           <Divider key={i} entry={e} />
         ) : (
@@ -118,13 +133,30 @@ export function StoryLog({ entries, reveal, autoScroll = true, onContentGrow }: 
 
 /**
  * 正文插图。基线 class `kin-illustration` 恒在（作品 css 的统一挂载点），作者类名只作追加覆盖。
- * 加载失败降级交给原生 `alt` 行为（浏览器自行显示替代文字），不监听 onerror、不做占位框。
- * `onLoad` 走与「正文长了一行」同一个入口：`auto` 下补一次滚到底（图片渲染时高度为 0、
- * 加载完成才撑开，不补滚会把正文顶出视野），`manual` 下只重算箭头、不动视角。
+ * load / error 共用一次性 settle：成功时淡入，失败时也立即显示原生 `alt`；两条路径都只通知一次
+ * 内容增长。`auto` 下补一次滚到底（图片加载前高度为 0），`manual` 下只重算箭头、不动视角。
  */
 function Illustration({ entry, onLoad }: { entry: Extract<LogEntry, { kind: 'image' }>; onLoad: () => void }) {
   const cls = entry.cls ? `kin-illustration ${spanClassName([entry.cls])}` : 'kin-illustration'
-  return <img className={cls} src={entry.src} alt={entry.alt ?? ''} onLoad={onLoad} />
+  const reduced = usePrefersReducedMotion()
+  const [visible, setVisible] = useState(reduced)
+  const settledRef = useRef(false)
+  const settle = useCallback(() => {
+    if (settledRef.current) return
+    settledRef.current = true
+    setVisible(true)
+    onLoad()
+  }, [onLoad])
+  return (
+    <img
+      className={cls}
+      src={entry.src}
+      alt={entry.alt ?? ''}
+      data-visibility={visible ? 'visible' : 'pending'}
+      onLoad={settle}
+      onError={settle}
+    />
+  )
 }
 
 /**

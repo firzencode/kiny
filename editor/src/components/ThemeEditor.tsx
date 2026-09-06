@@ -54,7 +54,9 @@ export function ThemeEditor({ source, onChange, fonts, readOnly = false, rawEdit
    * 故剩下的要么是作者自定义、自己在别处 `var()` 引用的变量（合法且有效），要么是拼错的
    * 名字（写了不生效）。文案两种都要容得下：**不断言**它没用，只说这里管不到。
    */
-  const unknown = scan.ok ? scan.tokens.filter((t) => !FIELD_NAMES.has(t.name)).length : 0
+  const unknownNames = scan.ok
+    ? scan.tokens.filter((t) => !FIELD_NAMES.has(t.name)).map((t) => t.name)
+    : []
 
   const set = (name: string, value: string) => onChange(setTokenValue(source, name, value))
 
@@ -133,9 +135,13 @@ export function ThemeEditor({ source, onChange, fonts, readOnly = false, rawEdit
               ))}</div>}
             </section>
 
-            {unknown > 0 && (
+            {unknownNames.length > 0 && (
               <p className="theme-uncovered">
-                有 {unknown} 个 <code>--kiny-</code> 变量不在本页的表里（你自定义的，或是名字拼错了），切「原文」核对。
+                有 {unknownNames.length} 个 <code>--kiny-</code> 变量不在本页的表里：
+                {unknownNames.map((name, index) => (
+                  <span key={`${name}-${index}`}>{index > 0 && '、'}<code>{name}</code></span>
+                ))}
+                （你自定义的，或是名字拼错了），切「原文」核对。
               </p>
             )}
             {uncovered > 0 && (

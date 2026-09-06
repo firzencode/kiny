@@ -42,7 +42,7 @@ export const ACTION_MANIFEST: readonly CommandSpec[] = [
   { name: 'readFile', desc: '读取一个文本文件（.kin 故事，或 theme.css / 作品 css 等前端资源）当前编辑缓冲的源码（含是否有未保存改动）。', params: { path: p('项目根相对路径，如 chapters/a.kin 或 theme.css') } },
   { name: 'createFile', desc: '新建一个文件并打开为活动 tab：命中已知文本扩展名（.kin/.css/.js/.json/.txt/.md/.html，归一为小写）则按该类型建并落对应脚手架；未命中（含无扩展名，如 cover.svg）一律补 .kin。', params: { path: p('新文件的项目根相对路径') } },
   { name: 'writeFile', desc: '整体替换某文本文件（.kin，或 theme.css / 作品 css 等前端资源）缓冲的内容（落脏标记、可撤销，不直接写盘）。', params: { path: p('目标文件路径'), source: c('新的完整源码') } },
-  { name: 'renamePath', desc: '重命名 / 移动一个文件或目录（入口文件会同步 kiny.json 的 entry）。', params: { from: p('原路径'), to: p('新路径') } },
+  { name: 'renamePath', desc: '重命名 / 移动一个文件或目录（入口文件会同步实际定位到的 manifest 的 entry）。', params: { from: p('原路径'), to: p('新路径') } },
   { name: 'deletePath', desc: '删除一个文件或目录（入口文件不可删）。', params: { path: p('要删除的路径') } },
   { name: 'createFolder', desc: '新建一个空目录。', params: { relDir: p('项目根相对目录路径') } },
   { name: 'listNodes', desc: '列出某文件内的全部节点（含子节点）及其行号。节点是 Kin 概念，仅对 .kin 文件有意义。', params: { path: p('目标 .kin 文件路径') } },

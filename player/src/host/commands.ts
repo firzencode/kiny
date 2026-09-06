@@ -11,6 +11,9 @@ export type StepMode = 'line' | 'flow'
 /** 阅读视角滚动策略：auto = 新内容进来滚到底（默认）；manual = 播放层不主动滚，视角归读者。 */
 export type ScrollMode = 'auto' | 'manual'
 
+/** 当前背景的局部处理：theme = 走作品 token；no_blur = 只取消当前背景模糊。 */
+export type BgTreatment = 'theme' | 'no_blur'
+
 /** 打字机默认值（集中定义）。80 字/秒（12.5ms/字）出字利落不候读；
  * 淡入 300ms ≈ 24 字的滚动渐显窗口——不调任何参数也有可感知的柔和淡入。 */
 export const DEFAULT_TEXT_SPEED = 80 // 字 / 秒
@@ -29,6 +32,8 @@ export interface HostState {
    * 别在别处写 `=== 'auto'` —— 那对每一份老存档都会静默判错。
    */
   scrollMode: ScrollMode
+  /** 当前背景的局部处理；老存档可能缺失，读取须经 effectiveBgTreatment。 */
+  bgTreatment: BgTreatment
   /** 打字机出字速度（字 / 秒，@text_speed）；0 = 瞬显。 */
   textSpeed: number
   /** 每字淡入时长（ms，@text_fade）；0 = 无淡入。 */
@@ -45,9 +50,15 @@ export const emptyHost: HostState = {
   bgm: null,
   stepMode: 'flow',
   scrollMode: 'auto',
+  bgTreatment: 'theme',
   textSpeed: DEFAULT_TEXT_SPEED,
   textFade: DEFAULT_TEXT_FADE,
   panels: {},
+}
+
+/** 老存档兼容：只有显式 no_blur 才取消当前背景模糊。 */
+export function effectiveBgTreatment(s: { bgTreatment?: unknown }): BgTreatment {
+  return s.bgTreatment === 'no_blur' ? 'no_blur' : 'theme'
 }
 
 /**
@@ -72,9 +83,9 @@ export function applyCommand(s: HostState, e: CommandEvent, resolve: ResolveAsse
   const url = (name: unknown) => resolve(String(name))
   switch (e.name) {
     case 'bg_show':
-      return { ...s, bg: url(e.args[0]) }
+      return { ...s, bg: url(e.args[0]), bgTreatment: e.args[1] === 'no_blur' ? 'no_blur' : 'theme' }
     case 'bg_hide':
-      return { ...s, bg: null }
+      return { ...s, bg: null, bgTreatment: 'theme' }
     case 'bgm_play':
       return { ...s, bgm: { src: url(e.args[0]), playing: true } }
     case 'bgm_pause':

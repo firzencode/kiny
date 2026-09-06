@@ -25,3 +25,22 @@ describe('useViewPrefs · todoCollapsed（T075）', () => {
     expect(result.current.view.todoCollapsed).toBe(true)
   })
 })
+
+describe('useViewPrefs · commandsCollapsed（T303）', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('默认展开，切换后跨重载恢复', () => {
+    const { result, unmount } = renderHook(() => useViewPrefs(() => {}))
+    expect(result.current.view.commandsCollapsed).toBe(false)
+    act(() => result.current.setView((view) => ({ ...view, commandsCollapsed: true })))
+    unmount()
+    const { result: next } = renderHook(() => useViewPrefs(() => {}))
+    expect(next.current.view.commandsCollapsed).toBe(true)
+  })
+
+  it('旧存储缺字段时合并默认展开', () => {
+    localStorage.setItem('kiny-editor-view', JSON.stringify({ sidebar: true }))
+    const { result } = renderHook(() => useViewPrefs(() => {}))
+    expect(result.current.view.commandsCollapsed).toBe(false)
+  })
+})

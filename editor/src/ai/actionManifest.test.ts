@@ -11,13 +11,26 @@ describe('ACTION_MANIFEST', () => {
     const names = ACTION_MANIFEST.map((c) => c.name)
     expect(new Set(names).size).toBe(names.length)
   })
-  it('manifestToJsonSchema：必填进 required、可选不进', () => {
+  it('每条命令都有描述，并投影为 object schema', () => {
+    for (const command of ACTION_MANIFEST) {
+      expect(command.desc, command.name).not.toHaveLength(0)
+      expect(manifestToJsonSchema(command).type, command.name).toBe('object')
+    }
+  })
+  it('manifestToJsonSchema：必填、可选、无参与 integer 契约', () => {
     const gd = ACTION_MANIFEST.find((c) => c.name === 'getDiagnostics')!
     const schema = manifestToJsonSchema(gd)
     expect(schema.properties.path.type).toBe('string')
     expect('required' in schema).toBe(false) // getDiagnostics.path 可选 → 无 required
     const wf = manifestToJsonSchema(ACTION_MANIFEST.find((c) => c.name === 'writeFile')!)
     expect(wf.required).toEqual(['path', 'source'])
+    const rr = manifestToJsonSchema(ACTION_MANIFEST.find((c) => c.name === 'replaceRange')!)
+    expect(rr.properties.start.type).toBe('integer')
+    expect(rr.properties.end.type).toBe('integer')
+    const readSpec = manifestToJsonSchema(ACTION_MANIFEST.find((c) => c.name === 'readKinSpec')!)
+    expect(readSpec.required).toEqual(['id'])
+    const listProject = manifestToJsonSchema(ACTION_MANIFEST.find((c) => c.name === 'listProject')!)
+    expect(listProject.properties).toEqual({})
   })
   it('内容型参数恰为 writeFile.source / insertText.text / replaceRange.text，submitInput.text 不算', () => {
     const contentParams = ACTION_MANIFEST.flatMap((c) =>

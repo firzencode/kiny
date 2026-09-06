@@ -15,8 +15,8 @@ describe('parse —— 冒烟', () => {
   })
 })
 
-const FOG = [
-  '// 雾港之夜 - main.kin',
+const PARSER_FEATURE_MATRIX = [
+  '// parser 综合语法结构 fixture',
   '',
   '~ let gold = 10',
   '~ let has_lantern = false',
@@ -96,8 +96,8 @@ function collectInterpIds(file: ProjectFile): number[] {
   return ids
 }
 
-describe('parse —— §14 雾港之夜端到端', () => {
-  const file = parse(FOG, 'main.kin')
+describe('parse —— 综合语法结构', () => {
+  const file = parse(PARSER_FEATURE_MATRIX, 'main.kin')
   const knot = (name: string) => file.knots.find((k) => k.name === name)!
 
   it('preamble 是三条变量声明逻辑行', () => {

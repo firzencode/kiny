@@ -9,6 +9,7 @@ export type CommandId =
   | 'openProject'
   | 'newFile'
   | 'searchInFiles'
+  | 'insertKinCommand'
   | 'save'
   | 'saveAll'
   | 'openSettings'
@@ -47,6 +48,7 @@ export const COMMANDS: CommandDef[] = [
   { id: 'saveAll', label: '全部保存', category: '文件', defaultKeys: 'Mod+Alt+S', scope: 'global' },
   { id: 'openSettings', label: '设置', category: '文件', defaultKeys: 'Mod+,', scope: 'global' },
   { id: 'searchInFiles', label: '在项目中搜索', category: '编辑', defaultKeys: 'Mod+Shift+F', scope: 'global' },
+  { id: 'insertKinCommand', label: '插入 Kin 命令', category: '编辑', defaultKeys: 'Mod+Shift+P', scope: 'global' },
   { id: 'toggleComment', label: '注释 / 取消注释当前行', category: '编辑', defaultKeys: 'Mod+/', scope: 'editor' },
   { id: 'undo', label: '撤销', category: '编辑', defaultKeys: 'Mod+Z', scope: 'editor', readonly: true },
   { id: 'redo', label: '重做', category: '编辑', defaultKeys: 'Mod+Y', scope: 'editor', readonly: true },

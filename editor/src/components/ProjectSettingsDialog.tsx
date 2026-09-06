@@ -58,7 +58,7 @@ export function ProjectSettingsDialog({ open, manifest, kinFiles, onSave, onCanc
               <input className="settings-input" aria-label="项目名称" value={draft.name}
                 onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
             </div>
-            <div className="settings-help">项目文件（<code>.kiw</code>）会随项目名重命名；名称里的 <code>\ / : * ? " &lt; &gt; |</code> 等非法字符在文件名中会被自动去除。</div>
+            <div className="settings-help">项目名称只用于显示，不会改变项目文件名。</div>
             <div className="settings-row">
               <div className="settings-label">启动入口</div>
               <select className="settings-sel" aria-label="启动入口" value={draft.entry}

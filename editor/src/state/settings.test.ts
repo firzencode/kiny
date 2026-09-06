@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import {
   DEFAULT_SETTINGS, SETTINGS_KEY, clampSettings, loadSettings, saveSettings,
   applySettingsVars, sanitizeFontName,
+  sanitizeFavoriteCommands,
 } from './settings'
 
 beforeEach(() => {
@@ -82,6 +83,28 @@ describe('settings', () => {
     it('loadSettings 合并存储的 null', () => {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify({ aiChatRetentionDays: null }))
       expect(loadSettings().aiChatRetentionDays).toBeNull()
+    })
+  })
+
+  describe('favoriteCommands', () => {
+    it('旧设置缺字段时保持 null，动态跟随 engine 默认项', () => {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ codeSize: 16 }))
+      expect(loadSettings().favoriteCommands).toBeNull()
+    })
+
+    it('显式空数组是有效配置', () => {
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify({ favoriteCommands: [] }))
+      expect(loadSettings().favoriteCommands).toEqual([])
+    })
+
+    it('去重和移除未知命令，同时保持其余相对顺序', () => {
+      expect(sanitizeFavoriteCommands(['sleep', 'unknown', 'bg_show', 'sleep'])).toEqual(['sleep', 'bg_show'])
+    })
+
+    it('null 保留，损坏值回落 null', () => {
+      expect(sanitizeFavoriteCommands(null)).toBeNull()
+      expect(sanitizeFavoriteCommands('bg_show')).toBeNull()
+      expect(sanitizeFavoriteCommands(['bg_show', 1])).toBeNull()
     })
   })
 })

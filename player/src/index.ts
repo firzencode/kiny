@@ -4,9 +4,12 @@ export type { PlayState, LogEntry, InputView, AdvanceResult } from './driver/sto
 export { replay, replayToStory } from './driver/replay'
 export type { ReplayResult, ReplayToStoryResult, InteractionStep } from './driver/replay'
 // host
-export { emptyHost, applyCommand, DEFAULT_TEXT_SPEED, DEFAULT_TEXT_FADE } from './host/commands'
+export {
+  emptyHost, applyCommand, effectiveBgTreatment,
+  DEFAULT_TEXT_SPEED, DEFAULT_TEXT_FADE,
+} from './host/commands'
 export { shouldAutoScroll, hasMoreBelow, BOTTOM_SLACK } from './host/scroll'
-export type { HostState, ResolveAsset, StepMode, ScrollMode } from './host/commands'
+export type { HostState, ResolveAsset, StepMode, ScrollMode, BgTreatment } from './host/commands'
 // components
 export { Player } from './components/Player'
 export { InputBox } from './components/InputBox'

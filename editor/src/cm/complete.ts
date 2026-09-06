@@ -8,7 +8,7 @@
  * `kinCompletionSource` 从 `kinContextField` 读符号表、从 doc 现算当前节点。
  */
 import type { CompletionContext, CompletionResult, Completion } from '@codemirror/autocomplete'
-import { COMMAND_NAMES as ENGINE_COMMAND_NAMES, type ValidatedProgram } from '@kiny/engine'
+import { COMMAND_CATALOG, type ValidatedProgram } from '@kiny/engine'
 import { parseNodes } from '../syntax/kin'
 import { getKinContext } from './context'
 
@@ -16,7 +16,18 @@ import { getKinContext } from './context'
  * §11.1 内置命令名，**直接派生自 engine**——补全候选顺序即 engine 的声明顺序（按功能分组）。
  * 不手抄一份副本：副本天然会漂，新增命令时只改 engine、忘了这里，作者敲不出补全而测试照样全绿。
  */
-export const COMMAND_NAMES = [...ENGINE_COMMAND_NAMES]
+export const COMMAND_NAMES = COMMAND_CATALOG.map((command) => command.name)
+
+/** `@` 补全展示完整发现元数据，apply 仍只写名称，保留继续手输参数的既有体验。 */
+export function commandCompletionOptions(): Completion[] {
+  return COMMAND_CATALOG.map((command) => ({
+    label: command.name,
+    type: 'keyword',
+    detail: command.signature,
+    info: command.description,
+    apply: command.name,
+  }))
+}
 
 /** 一次匹配的结果：backup = 已输入前缀长度（from = pos - backup）；options = 候选名。 */
 export interface Match {
@@ -100,7 +111,11 @@ export function kinCompletionSource(context: CompletionContext): CompletionResul
   const prog = getKinContext(state).program
 
   const cmd = matchCommand(before)
-  if (cmd) return toResult(pos, cmd, 'keyword')
+  if (cmd) return {
+    from: pos - cmd.backup,
+    options: commandCompletionOptions(),
+    validFor: /^[\w.]*$/,
+  }
 
   if (prog) {
     const div = matchDivert(before, [...prog.knots.keys()], (k) => stitchNames(prog, k))

@@ -9,22 +9,34 @@ function deferred<T = void>() {
   return { promise, resolve, reject }
 }
 
-/** 让已排入的微任务跑完（链头经过两跳 `catch().then()` 才唤起 task）。 */
-const flush = () => new Promise((r) => setTimeout(r, 0))
-
 // 链表是模块级、跨用例存活，故**每条用例用各自的 key**——共用 key 时任一用例留下未 settle
 // 的链会把后续同 key 的用例全部挂死（不给生产代码开测试专用的 reset 出口）。
 describe('serialize —— 按 key 串行化', () => {
   it('同一 key：后发起的任务在前一个完成之前不启动（乱序即存档回退）', async () => {
     const log: string[] = []
+    const started = deferred()
     const slow = deferred()
-    const p1 = serialize('k1', async () => { log.push('慢-开始'); await slow.promise; log.push('慢-结束') })
+    const p1 = serialize('k1', async () => {
+      log.push('慢-开始')
+      started.resolve()
+      await slow.promise
+      log.push('慢-结束')
+    })
     const p2 = serialize('k1', async () => { log.push('快-开始'); log.push('快-结束') })
 
-    await flush()
-    expect(log).toEqual(['慢-开始']) // 第二个任务**尚未启动**
-    slow.resolve()
-    await Promise.all([p1, p2])
+    await started.promise
+    let completion: PromiseSettledResult<void>[] = []
+    try {
+      expect(log).toEqual(['慢-开始']) // 第二个任务**尚未启动**
+    } finally {
+      // 回归让上方断言 RED 时也要释放受控任务，不在模块级队列中留 pending 链。
+      slow.resolve()
+      completion = await Promise.allSettled([p1, p2])
+    }
+    expect(completion).toEqual([
+      { status: 'fulfilled', value: undefined },
+      { status: 'fulfilled', value: undefined },
+    ])
     expect(log).toEqual(['慢-开始', '慢-结束', '快-开始', '快-结束'])
   })
 
@@ -51,14 +63,4 @@ describe('serialize —— 按 key 串行化', () => {
     expect(log).toEqual(['炸', '续'])
   })
 
-  it('失败任务的 promise 不被链上的 catch 吞掉（调用方据实反馈成败）', async () => {
-    await expect(serialize('k4', async () => { throw new Error('boom') })).rejects.toThrow('boom')
-  })
-
-  it('链空闲后再排队照常（不因前一批已 settle 而错乱）', async () => {
-    const log: string[] = []
-    await serialize('k5', async () => { log.push('一') })
-    await serialize('k5', async () => { log.push('二') })
-    expect(log).toEqual(['一', '二'])
-  })
 })

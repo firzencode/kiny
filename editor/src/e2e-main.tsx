@@ -38,10 +38,9 @@ const charactersJson = params.get('characters') ?? ''
 /** 故事正文（`?kin=` 传）。不传用上面那份默认脚本。 */
 const mainKin = params.get('kin') ?? MAIN
 
-// manifest 用当前形态的 `<项目名>.kiw`，不用 legacy 的 `kiny.json`——否则每次 e2e 都在跑
-// 迁移分支，测不到今天真实的加载路径。
+// manifest 用新项目的规范固定名 `project.kiw`，让 e2e 覆盖当前的默认项目形态。
 const files: Record<string, string> = {
-  '/proj/雾港之夜.kiw': JSON.stringify({ name: '雾港之夜', version: '1.0.0', engine: '0.1.0', entry: 'main.kin' }),
+  '/proj/project.kiw': JSON.stringify({ name: '雾港之夜', version: '1.0.0', engine: '0.1.0', entry: 'main.kin' }),
   '/proj/main.kin': mainKin,
 }
 if (projectCss !== '') files['/proj/theme.css'] = projectCss

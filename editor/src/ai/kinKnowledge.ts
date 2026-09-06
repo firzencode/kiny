@@ -1,3 +1,9 @@
+import { COMMAND_CATALOG } from '@kiny/engine'
+
+const COMMAND_QUICK_REFERENCE = COMMAND_CATALOG
+  .map((command) => `  - ${command.signature} — ${command.description}`)
+  .join('\n')
+
 /**
  * 精简 Kin 语言知识——内置 AI agent 循环系统提示的「怎么写合法 Kin」单一真相源
  * （spec 2026-06-24-editor-ai-integration §3.3）。
@@ -11,7 +17,7 @@ export const KIN_KNOWLEDGE = `# Kin 语言速参（互动叙事 DSL）
 你在为 Kiny 编辑器创作 Kin 互动故事。Kin 是一门以「节点 + 跳转 + 选项」为骨架、逻辑即 JavaScript 的脚本语言。下面是创作所需的核心语法。
 
 ## 项目结构
-- 项目根放 kiny.json（必需字段 name / version / engine / entry）。引擎自动递归扫描根下所有 .kin，无需 INCLUDE；所有文件共享同一全局节点命名空间。
+- 新项目根使用固定文件名 project.kiw（必需字段 name / version / engine / entry）；旧项目的单一任意名 .kiw 或 kiny.json 仍可原位读取。项目显示名只存于 manifest 的 name。引擎自动递归扫描根下所有 .kin，无需 INCLUDE；所有文件共享同一全局节点命名空间。
 - entry 指向的入口文件里、第一个节点之前的整段是全局「开场」，故事从这里开始。
 
 ## 节点与跳转
@@ -46,10 +52,12 @@ export const KIN_KNOWLEDGE = `# Kin 语言速参（互动叙事 DSL）
 
 ## 宿主命令
 - @命令(参数) 独占一行、行首顶格，向宿主下达副作用、不产出文本。参数是 JS 表达式，资源用项目根相对路径。
-- 内置：@bg_show("assets/x.jpg") / @bg_hide() / @bgm_play("assets/x.mp3") / @bgm_pause() / @bgm_stop() / @sfx("assets/x.mp3")。引擎只认内置命令集，未知命令报错。
+- 内置命令短清单（签名与一句话用途由引擎目录生成）：
+${COMMAND_QUICK_REFERENCE}
+- bg_show 的 no_blur 只取消当前背景模糊，下一张省略它或 bg_hide 后回到作品主题；亮度、遮罩不受影响。引擎只认内置命令集，未知命令报错。
 - 正文插图 @img(路径 [, 替代文字] [, 类名])：在正文流里插一张图，随正文滚动、留在阅读历史、line 模式独占一次点击、@clear 时一并清除（区别于始终垫底的全屏背景 @bg_show）。替代文字省略则按装饰性图片处理；类名规则同 <class=名>，渲染加 kin- 前缀。尺寸/边框归作品 css（每张图恒带基线类名 kin-illustration）。无 @img_hide。例：@img("assets/tavern.jpg", "昏暗的酒馆内景")
 - 正文分割线 @divider([类名])：在正文流里插一条分割线（场景转换 / 幕间），与插图同形态——随正文滚动、留在阅读历史、line 模式独占一次点击、@clear 时一并清除。类名可选，规则同 <class=名>，渲染加 kin- 前缀；类名非法只忽略类名、分割线照常出现。默认是一条居中短线（线色随主题走），要改外观覆盖基线类名 kin-divider。它是块级内容、只用于正文流——选项文本与 @panel 模板里要断行用 <br>。例：@divider()
-- 正文呈现：@clear() 清除已显示正文（背景 / BGM 不受影响）；@step_mode("line"|"flow") 切换逐段点击推进 / 连续流动（默认 flow）；@text_speed(cps) 调打字机出字速度（默认 80 字/秒；0=瞬显）；@text_fade(ms) 调每字淡入时长（默认 300ms；0=无淡入）。三者是有状态设定，持续生效到下次改写或故事重开。@scroll_mode("auto"|"manual") 切换阅读视角：auto（默认）新内容进来滚到最新，manual 播放层不主动滚、视角归读者（下方还有内容时底部浮可点的向下箭头），适合长独白 / 整段书信；只作用于 flow，line 模式下恒跟到最新。同为有状态设定。@sleep(毫秒) 在此处插入定时停顿再继续，不可跳过（读者点击无效）；选项 / 输入框前的停顿等满后它们才浮现；读档与重放零等待。
+- 正文呈现：@clear() 清除已显示正文（背景 / BGM 不受影响）；@step_mode("line"|"flow") 切换逐段点击推进 / 连续流动（默认 flow）。它与 @scroll_mode、打字机参数、背景处理正交。@text_speed(cps) 调打字机出字速度（默认 80 字/秒；0=瞬显）；@text_fade(ms) 调每字淡入时长（默认 300ms；0=无淡入）。这些设定持续到下次改写或故事重开。@scroll_mode("auto"|"manual") 切换阅读视角：auto（默认）新内容进来滚到最新，manual 播放层不主动滚、视角归读者（下方还有内容时底部浮可点的向下箭头），适合长独白 / 整段书信；只作用于 flow 推进，line 推进下恒跟到最新。@sleep(毫秒) 在此处插入定时停顿再继续，不可跳过（读者点击无效）；选项 / 输入框前的停顿等满后它们才浮现；读档与重放零等待。
 - 固定区域：@panel(槽位, 模板) 给阅读页加独立于正文流的固定区域（"left"/"right" 左右侧栏 / "bottom" 底栏 / "after" 正文后栏，槽位须字符串字面量）。模板是字符串，支持 {表达式} 插值与富文本；登记时不求值，引擎每步重估、变量一变区域自动刷新（故模板须纯读取）。同槽再次调用 = 整体替换；空模板 "" 清空该槽。面板是显示 buffer，无揭示、无交互，默认无装饰（文字如正文），外观走作品 css 的 --kiny-panel-* 变量 / .panel-left 等选择器。例：@panel("left", "<b>状态</b><br>HP: {hp}")
 - 读者输入：@input(变量, 提示?) 是唯一的交互命令——暂停故事、请读者输入文本，写回变量供后续 {变量} 插值或 @if 条件用。第一个参数是变量名本身（写入目标，须先用 ~ let 声明），第二个提示可省作 placeholder。读者留空提交则保留变量原值（作默认）。例：~ let player_name = "旅人" 换行 @input(player_name, "请输入你的名字") 换行 你好，{player_name}。
 

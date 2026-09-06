@@ -2,7 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, act } from '@testing-library/react'
 import { createRef, useState } from 'react'
 import { EditorView } from '@codemirror/view'
-import { EditorSelection } from '@codemirror/state'
+import { EditorSelection, Transaction } from '@codemirror/state'
+import { undo } from '@codemirror/commands'
+import { COMMAND_CATALOG } from '@kiny/engine'
 import { EditorPane, type EditorHandle } from './EditorPane'
 import { readClipboardText } from '../clipboard'
 
@@ -96,5 +98,63 @@ describe('EditorPane（CM6 host）', () => {
     expect(onCaretConsumed).not.toHaveBeenCalled() // null 不消费
     rerender(<EditorPane source={'l1\nl2\nl3'} onChange={vi.fn()} caretLine={2} onCaretConsumed={onCaretConsumed} />)
     expect(onCaretConsumed).toHaveBeenCalledTimes(1)
+  })
+
+  it('insertCommand 以一次普通事务插入、聚焦并选中首个待改值，一次 undo 完整恢复', () => {
+    const ref = createRef<EditorHandle>()
+    const onChange = vi.fn()
+    const command = COMMAND_CATALOG.find((entry) => entry.name === 'bg_show')!
+    const { container } = render(<EditorPane ref={ref} source="前文后文" onChange={onChange} caretLine={null} />)
+    const view = getView(container)
+    act(() => view.dispatch({ selection: EditorSelection.cursor(2) }))
+
+    let inserted = false
+    act(() => { inserted = ref.current!.insertCommand(command) })
+
+    expect(inserted).toBe(true)
+    expect(view.state.doc.toString()).toBe(`前文\n${command.template}\n后文`)
+    expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe('assets/background.jpg')
+    expect(view.hasFocus).toBe(true)
+    expect(onChange).toHaveBeenCalledTimes(1)
+
+    act(() => { expect(undo(view)).toBe(true) })
+    expect(view.state.doc.toString()).toBe('前文后文')
+  })
+
+  it('insertCommand 与紧邻的用户输入隔离，undo 只撤销命令', () => {
+    const ref = createRef<EditorHandle>()
+    const command = COMMAND_CATALOG.find((entry) => entry.name === 'clear')!
+    const { container } = render(<EditorPane ref={ref} source="前" onChange={vi.fn()} caretLine={null} />)
+    const view = getView(container)
+    act(() => {
+      view.dispatch({
+        changes: { from: 1, insert: '文' },
+        selection: EditorSelection.cursor(2),
+        annotations: Transaction.userEvent.of('input.type'),
+      })
+      expect(ref.current!.insertCommand(command)).toBe(true)
+    })
+    expect(view.state.doc.toString()).toBe('前文\n@clear()')
+
+    act(() => { expect(undo(view)).toBe(true) })
+    expect(view.state.doc.toString()).toBe('前文')
+  })
+
+  it('insertCommand 无参命令把光标放在模板末尾', () => {
+    const ref = createRef<EditorHandle>()
+    const command = COMMAND_CATALOG.find((entry) => entry.name === 'clear')!
+    const { container } = render(<EditorPane ref={ref} source="" onChange={vi.fn()} caretLine={null} />)
+    act(() => { expect(ref.current!.insertCommand(command)).toBe(true) })
+    const selection = getView(container).state.selection.main
+    expect(selection.empty).toBe(true)
+    expect(selection.head).toBe(command.template.length)
+  })
+
+  it('insertCommand 在只读态失败关闭且不修改文档', () => {
+    const ref = createRef<EditorHandle>()
+    const command = COMMAND_CATALOG[0]!
+    const { container } = render(<EditorPane ref={ref} source="原文" onChange={vi.fn()} caretLine={null} readOnly />)
+    act(() => { expect(ref.current!.insertCommand(command)).toBe(false) })
+    expect(getView(container).state.doc.toString()).toBe('原文')
   })
 })

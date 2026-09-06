@@ -7,21 +7,52 @@ export const BUILTINS = new Set([
 /** 引擎保留名（非函数的内置成员）：可引用，但声明 / 赋值均报 error。 */
 export const RESERVED_NAMES = new Set(['$nodes'])
 
-/** §11.1 内置命令名。 */
-export const COMMAND_NAMES = new Set([
-  'bg_show', 'bg_hide', 'bgm_play', 'bgm_pause', 'bgm_stop',
-  'sfx', // 一次性音效（区别于循环 bgm）
-  'img', // 正文插图：随正文流的一条内容（区别于始终垫底的全屏背景 bg_show），宿主落地
-  'divider', // 正文分割线：随正文流的一条内容（与 img 同形态），宿主落地
-  'clear', // 清屏：清除已显示正文（保留背景 / BGM），宿主落地
-  'step_mode', // 推进模式：line=逐行等点击 / flow=一路流到选项（默认），宿主落地
-  'text_speed', // 打字机出字速度（字 / 秒；0=瞬显），宿主落地
-  'text_fade', // 每字淡入时长（毫秒），宿主落地
-  'scroll_mode', // 阅读视角滚动策略：auto=新内容进来滚到底（默认）/ manual=不主动滚、视角归读者，宿主落地
-  'sleep', // 演出停顿（毫秒）：在输出流中插入不可跳过的定时停顿，宿主落地
-  'panel', // 固定区域（side/bottom/after）活模板登记：engine 内部处理、不透传，见 checks/commands.ts 特判
-  'input', // 唯一的交互命令：暂停请求读者文本，写回变量（engine 内部处理，不透传），见 checks/commands.ts 特判
-])
+export interface KinCommandDescriptor {
+  readonly name: string
+  readonly description: string
+  readonly signature: string
+  readonly template: string
+  /** 模板内首个建议编辑区间；无参命令为 null，插入后光标落在模板末尾。 */
+  readonly firstEdit: Readonly<{ from: number; to: number }> | null
+  /** 从 1 开始的默认常用顺序；未声明即不进入默认常用列表。 */
+  readonly defaultFavoriteRank?: number
+}
+
+type CommandInit = Omit<KinCommandDescriptor, 'firstEdit'> & { readonly firstEditText?: string }
+
+function command(init: CommandInit): KinCommandDescriptor {
+  const { firstEditText, ...rest } = init
+  if (firstEditText === undefined) return { ...rest, firstEdit: null }
+  const from = init.template.indexOf(firstEditText)
+  if (from < 0) throw new Error(`命令 @${init.name} 的首编辑文本不在模板中`)
+  return { ...rest, firstEdit: { from, to: from + firstEditText.length } }
+}
+
+/**
+ * §11.1 内置命令目录。声明顺序同时是命令面板与 `@` 补全的稳定顺序。
+ * 校验白名单和 editor 的发现/插入 UI 都从这里投影，不再维护平行清单。
+ */
+export const COMMAND_CATALOG: readonly KinCommandDescriptor[] = [
+  command({ name: 'bg_show', description: '显示背景图，可为当前图片取消主题模糊', signature: '@bg_show(image [, treatment])', template: '@bg_show("assets/background.jpg")', firstEditText: 'assets/background.jpg', defaultFavoriteRank: 1 }),
+  command({ name: 'bg_hide', description: '隐藏当前背景图', signature: '@bg_hide()', template: '@bg_hide()' }),
+  command({ name: 'bgm_play', description: '播放或切换循环背景音乐', signature: '@bgm_play(audio)', template: '@bgm_play("assets/music.mp3")', firstEditText: 'assets/music.mp3', defaultFavoriteRank: 2 }),
+  command({ name: 'bgm_pause', description: '暂停背景音乐', signature: '@bgm_pause()', template: '@bgm_pause()' }),
+  command({ name: 'bgm_stop', description: '停止背景音乐', signature: '@bgm_stop()', template: '@bgm_stop()' }),
+  command({ name: 'sfx', description: '播放一次性音效', signature: '@sfx(audio)', template: '@sfx("assets/sound.mp3")', firstEditText: 'assets/sound.mp3', defaultFavoriteRank: 3 }),
+  command({ name: 'img', description: '在正文流中插入图片', signature: '@img(path [, alt] [, class])', template: '@img("assets/image.jpg", "图片说明")', firstEditText: 'assets/image.jpg', defaultFavoriteRank: 4 }),
+  command({ name: 'divider', description: '在正文流中插入分割线', signature: '@divider([class])', template: '@divider()' }),
+  command({ name: 'clear', description: '清除已显示的正文，保留背景和音乐', signature: '@clear()', template: '@clear()', defaultFavoriteRank: 5 }),
+  command({ name: 'step_mode', description: '切换逐段或连续推进模式', signature: '@step_mode(mode)', template: '@step_mode("line")', firstEditText: 'line' }),
+  command({ name: 'text_speed', description: '设置打字机每秒显示字数，0 表示瞬显', signature: '@text_speed(cps)', template: '@text_speed(80)', firstEditText: '80' }),
+  command({ name: 'text_fade', description: '设置每字淡入毫秒数，0 表示无淡入', signature: '@text_fade(ms)', template: '@text_fade(300)', firstEditText: '300' }),
+  command({ name: 'scroll_mode', description: '切换自动或手动阅读视角滚动', signature: '@scroll_mode(mode)', template: '@scroll_mode("auto")', firstEditText: 'auto' }),
+  command({ name: 'sleep', description: '插入不可跳过的定时停顿', signature: '@sleep(ms)', template: '@sleep(1000)', firstEditText: '1000', defaultFavoriteRank: 6 }),
+  command({ name: 'panel', description: '登记、更新或清空固定区域模板', signature: '@panel(slot, template)', template: '@panel("left", "状态")', firstEditText: 'left' }),
+  command({ name: 'input', description: '暂停故事并把读者输入写回已声明变量', signature: '@input(var [, hint])', template: '@input(player_name, "请输入文字")', firstEditText: 'player_name' }),
+]
+
+/** §11.1 内置命令名；兼容导出，严格从结构化目录派生。 */
+export const COMMAND_NAMES: ReadonlySet<string> = new Set(COMMAND_CATALOG.map((entry) => entry.name))
 
 /**
  * §6 JS 内建全局白名单（保守，按需扩充）。

@@ -38,7 +38,7 @@ function checkMillis(raw: string): 'ok' | 'bad' | 'dynamic' {
 }
 
 /**
- * 未知 @命令 + `@input` / `@sleep` / `@panel` / `@img` / `@divider` 形态特判（元数与字面量形状）。
+ * 未知 @命令 + 需约束元数或字面量形状的内置命令特判。
  * 变量存在性不在本模块：命令实参由 collectFragments 作 expr 片段收集，`@panel` 的模板实参若是字符串
  * 字面量则连同串内 `{插值}` 一并收集，两者都经 checkVariables 报 undeclared-var。
  */
@@ -50,6 +50,11 @@ export function checkCommands(files: ProjectFile[]): Diagnostic[] {
         if (el.kind !== 'command') return
         if (!COMMAND_NAMES.has(el.name)) {
           out.push({ severity: 'error', code: 'unknown-command', message: `未知命令：@${el.name}`, file, line: el.line })
+        } else if (el.name === 'bg_show') {
+          // treatment 允许表达式，非法值运行期回落 theme；这里只锁住公开的一至二参签名。
+          if (el.args.length < 1 || el.args.length > 2) {
+            out.push({ severity: 'error', code: 'bg-show-arity', message: `@bg_show 需要 1 或 2 个参数（图片 [, 处理方式]）`, file, line: el.line })
+          }
         } else if (el.name === 'input') {
           // @input(变量名 [, 提示])：第一参是左值（变量名，裸标识符），是规则的显式例外（其它命令参数皆右值表达式）。
           // 参数个数 1–2；arg0 须为裸标识符。变量「已声明」由 checkVariables 覆盖——命令 args 经

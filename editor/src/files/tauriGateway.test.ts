@@ -9,6 +9,7 @@ const exists = vi.fn()
 const readTextFile = vi.fn()
 const readDir = vi.fn()
 const remove = vi.fn()
+const rename = vi.fn()
 const invoke = vi.fn()
 const dirname = vi.fn()
 
@@ -17,7 +18,7 @@ vi.mock('@tauri-apps/plugin-fs', () => ({
   readTextFile: (...a: unknown[]) => readTextFile(...a), writeTextFile: (...a: unknown[]) => writeTextFile(...a),
   readDir: (...a: unknown[]) => readDir(...a),
   mkdir: (...a: unknown[]) => mkdir(...a), exists: (...a: unknown[]) => exists(...a),
-  rename: vi.fn(), remove: (...a: unknown[]) => remove(...a), BaseDirectory: { AppData: 'AppData' },
+  rename: (...a: unknown[]) => rename(...a), remove: (...a: unknown[]) => remove(...a), BaseDirectory: { AppData: 'AppData' },
 }))
 vi.mock('@tauri-apps/api/core', () => ({ convertFileSrc: (s: string) => s, invoke: (...a: unknown[]) => invoke(...a) }))
 vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: vi.fn() }))
@@ -60,15 +61,18 @@ describe('tauriFileGateway.newProject / pickDirectory', () => {
     invoke.mockResolvedValue(undefined)
   })
 
-  it('在 <parent>/<sanitize名> 建目录并铺 <名>.kiw + main.kin + theme.css，不建 assets', async () => {
-    const dir = await tauriFileGateway.newProject('D:/loc', '雾港')
-    expect(dir).toBe('D:/loc/雾港')
-    expect(mkdir).toHaveBeenCalledWith('D:/loc/雾港') // 非递归：无 options
+  it('在 <parent>/<sanitize名> 建目录，仅铺 project.kiw + main.kin + theme.css，manifest 保留原显示名', async () => {
+    const dir = await tauriFileGateway.newProject('D:/loc', '雾/港:夜')
+    expect(dir).toBe('D:/loc/雾港夜')
+    expect(mkdir).toHaveBeenCalledWith('D:/loc/雾港夜') // 非递归：无 options
     const written = writeTextFile.mock.calls.map((c) => c[0] as string)
-    expect(written).toContain('D:/loc/雾港/雾港.kiw')
-    expect(written).toContain('D:/loc/雾港/main.kin')
-    expect(written).toContain('D:/loc/雾港/theme.css')
-    expect(written).not.toContain('D:/loc/雾港/assets')
+    expect(written).toEqual([
+      'D:/loc/雾港夜/project.kiw',
+      'D:/loc/雾港夜/main.kin',
+      'D:/loc/雾港夜/theme.css',
+    ])
+    const manifestCall = writeTextFile.mock.calls.find((c) => c[0] === 'D:/loc/雾港夜/project.kiw')
+    expect(JSON.parse(manifestCall?.[1] as string)).toMatchObject({ name: '雾/港:夜', entry: 'main.kin' })
   })
 
   it('内置的 theme.css 落主题模板原文', async () => {
@@ -123,9 +127,25 @@ describe('tauriFileGateway.newProject / pickDirectory', () => {
 describe('tauriFileGateway.readProject 资源树', () => {
   const manifest = { name: '故事', version: '1.0.0', engine: '0.13.0', entry: 'main.kin' }
   beforeEach(() => {
-    [readDir, readTextFile, invoke].forEach((m) => m.mockReset())
+    [readDir, readTextFile, rename, invoke].forEach((m) => m.mockReset())
     invoke.mockResolvedValue(undefined)
     readTextFile.mockImplementation(async (p: string) => (p.endsWith('.kiw') ? JSON.stringify(manifest) : 'x'))
+  })
+
+  it('读取旧 kiny.json 时原位返回且不调用 rename', async () => {
+    readDir.mockImplementation(async (p: string) => p === '/p'
+      ? [
+          { name: 'kiny.json', isFile: true, isDirectory: false },
+          { name: 'main.kin', isFile: true, isDirectory: false },
+        ]
+      : [])
+    readTextFile.mockImplementation(async (p: string) => p.endsWith('kiny.json') ? JSON.stringify(manifest) : '正文')
+
+    const proj = await tauriFileGateway.readProject('/p')
+
+    expect(proj.manifestFile).toBe('kiny.json')
+    expect(proj.manifest).toEqual(manifest)
+    expect(rename).not.toHaveBeenCalled()
   })
 
   it('带 .kiny-export 标记的导出目录不进资源树', async () => {

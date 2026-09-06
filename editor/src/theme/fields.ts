@@ -35,7 +35,7 @@ export type ThemeField =
   | (FieldBase & { kind: 'numeric'; spec: NumericSpec })
 
 /** 常驻分组（永远展开）；其余分组归「进阶」，默认收起。 */
-export const PRIMARY_GROUPS = ['配色', '排印']
+export const PRIMARY_GROUPS = ['配色', '排印', '背景']
 
 export const THEME_FIELDS: ThemeField[] = [
   // ── 常驻 ────────────────────────────────────────────────────────────────
@@ -45,6 +45,10 @@ export const THEME_FIELDS: ThemeField[] = [
   { name: '--kiny-prose-size', label: '正文字号', group: '排印', kind: 'numeric', spec: { min: 0.8, max: 1.6, step: 0.05, unit: 'rem' } },
   { name: '--kiny-prose-line-height', label: '行高', group: '排印', kind: 'numeric', spec: { min: 1.2, max: 2.4, step: 0.05, unit: '' } },
   { name: '--kiny-content-max-width', label: '阅读栏宽', group: '排印', kind: 'numeric', spec: { min: 480, max: 1000, step: 10, unit: 'px' } },
+
+  { name: '--kiny-bg-blur', label: '底图模糊', group: '背景', kind: 'numeric', spec: { min: 0, max: 20, step: 0.5, unit: 'px' }, hint: '剧情可用 no_blur 只取消某一张背景的模糊' },
+  { name: '--kiny-bg-brightness', label: '底图亮度', group: '背景', kind: 'numeric', spec: { min: 0, max: 2, step: 0.05, unit: '' } },
+  { name: '--kiny-bg-overlay', label: '底图遮罩', group: '背景', kind: 'color', alpha: true, hint: '盖在氛围底图上，保证正文读得清' },
 
   // ── 进阶 ────────────────────────────────────────────────────────────────
   { name: '--kiny-control-bg', label: '按钮底色', group: '选项按钮', kind: 'color', alpha: true },
@@ -56,7 +60,6 @@ export const THEME_FIELDS: ThemeField[] = [
   { name: '--kiny-panel-text', label: '面板文字色', group: '固定区域', kind: 'color', alpha: true, hint: '不设则跟随正文色（降一档）' },
   { name: '--kiny-panel-border', label: '面板发丝线', group: '固定区域', kind: 'color', alpha: true, hint: '不设则跟随正文色' },
 
-  { name: '--kiny-bg-overlay', label: '底图遮罩', group: '其它', kind: 'color', alpha: true, hint: '盖在氛围底图上，保证正文读得清' },
   { name: '--kiny-accent', label: '强调色', group: '其它', kind: 'color', alpha: true, hint: '「点击继续」等提示' },
   { name: '--kiny-error', label: '错误文字色', group: '其它', kind: 'color' },
 ]
@@ -76,6 +79,8 @@ export const FIELD_DEFAULTS: Record<string, string> = {
   '--kiny-prose-size': '1.05rem',
   '--kiny-prose-line-height': '1.9',
   '--kiny-content-max-width': '680px',
+  '--kiny-bg-blur': '2px',
+  '--kiny-bg-brightness': '.6',
   '--kiny-bg-overlay': 'rgba(10, 14, 20, .55)',
   '--kiny-control-bg': 'rgba(255, 255, 255, .06)',
   '--kiny-control-bg-hover': 'rgba(255, 255, 255, .14)',
@@ -128,6 +133,6 @@ export function toNumber(value: string, unit: string): number | null {
   const v = value.trim()
   const body = unit === '' ? v : v.endsWith(unit) ? v.slice(0, -unit.length) : null
   if (body === null) return null
-  if (!/^-?\d+(\.\d+)?$/.test(body.trim())) return null
+  if (!/^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(body.trim())) return null
   return Number(body)
 }

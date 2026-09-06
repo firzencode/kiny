@@ -1,21 +1,24 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
-import { selectAll as cmSelectAll } from '@codemirror/commands'
+import { isolateHistory, selectAll as cmSelectAll } from '@codemirror/commands'
 import { setDiagnostics } from '@codemirror/lint'
-import type { ValidatedProgram, Diagnostic as KinDiagnostic } from '@kiny/engine'
+import type { ValidatedProgram, Diagnostic as KinDiagnostic, KinCommandDescriptor } from '@kiny/engine'
 import type { ShortcutOverrides } from '../state/settings'
 import { kinSetup, External, highlightCompartment, highlightExtensionFor, shortcutsCompartment, editorKeymapFor, readonlyCompartment, readonlyExtensionFor } from '../cm/setup'
 import { languageCompartment, languageFor } from '../cm/langs'
 import { setKinContext } from '../cm/context'
 import { toCmDiagnostics } from '../cm/lint'
 import { readClipboardText } from '../clipboard'
+import { planCommandInsertion } from '../cm/insertCommand'
 
 export interface EditorHandle {
   exec(cmd: 'cut' | 'copy' | 'paste' | 'selectAll'): void
   focus(): void
   /** 当前选区文本；无选区返回空串。项目级搜索用它预填搜索框。 */
   selectedText(): string
+  /** 在当前可写 CM view 中以单事务插入结构化 Kin 命令；边界失效返回 false。 */
+  insertCommand(command: KinCommandDescriptor): boolean
 }
 
 interface EditorPaneProps {
@@ -184,6 +187,21 @@ export const EditorPane = forwardRef<EditorHandle, EditorPaneProps>(function Edi
       if (!view) return ''
       const { from, to } = view.state.selection.main
       return from === to ? '' : view.state.sliceDoc(from, to)
+    },
+    insertCommand(command) {
+      const view = viewRef.current
+      if (!view || view.state.readOnly) return false
+      const { from, to } = view.state.selection.main
+      const plan = planCommandInsertion(view.state.doc.toString(), { from, to }, command)
+      view.dispatch({
+        changes: { from, to, insert: plan.insert },
+        selection: plan.selection,
+        effects: EditorView.scrollIntoView(plan.selection.head ?? plan.selection.anchor, { y: 'center' }),
+        // 面板插入是一项完整用户动作：不能与 500ms 内紧邻的键入或后续编辑合成同一撤销步。
+        annotations: isolateHistory.of('full'),
+      })
+      view.focus()
+      return true
     },
     exec(cmd) {
       const view = viewRef.current

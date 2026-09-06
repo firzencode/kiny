@@ -58,6 +58,28 @@ fn copy_assets(src: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// 执行网页导出的完整文件流水线。Tauri command 只负责解析资源路径和字符串参数；
+/// 顺序契约集中在这里，测试可直接经过同一条生产路径。
+fn export_webpage_to(
+    template_path: &Path,
+    project_dir: &Path,
+    dest: &Path,
+    project_data: &str,
+) -> Result<(), String> {
+    let template = fs::read_to_string(template_path)
+        .map_err(|e| format!("读取导出模板失败（{}）：{e}", template_path.display()))?;
+    let html = inject_project_data(&template, project_data);
+
+    // 建目录 + 打标记须先于 copy_assets：导出目标常就在项目文件夹内，标记就位后遍历才跳得过它。
+    prepare_export_dir(dest)?;
+
+    // 先拷资源、后写 index.html：项目根若自带 index.html（`.html` 是可编辑资源之一），
+    // 反过来就会把导出的页面覆盖掉、导出物打不开。
+    copy_assets(project_dir, dest)?;
+    fs::write(dest.join("index.html"), html).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 /// 导出独立网页：在 parent_dir 下建 folder_name 文件夹，写入注入了 project_data 的 index.html
 /// （模板取自打包进 editor 的 Tauri resource，与 viewer 同源），并把项目内**全部非 `.kin`、
 /// 非 manifest 的文件**按相对路径拷过去（图片 / 音频 / 未内联的旁挂资源）。返回最终目标文件夹路径。
@@ -73,19 +95,8 @@ pub fn export_webpage(
         .path()
         .resolve("resources/export-template/index.html", BaseDirectory::Resource)
         .map_err(|e| e.to_string())?;
-    let template = fs::read_to_string(&template_path)
-        .map_err(|e| format!("读取导出模板失败（{}）：{e}", template_path.display()))?;
-    let html = inject_project_data(&template, &project_data);
-
     let dest = Path::new(&parent_dir).join(&folder_name);
-    // 建目录 + 打标记须先于 copy_assets：导出目标常就在项目文件夹内，标记就位后遍历才跳得过它。
-    prepare_export_dir(&dest)?;
-
-    // 先拷资源、后写 index.html：项目根若自带 index.html（`.html` 是可编辑资源之一），
-    // 反过来就会把导出的页面覆盖掉、导出物打不开。
-    // 资源走相对引用：项目内非 .kin / 非 manifest 的文件按原相对路径拷到 dest。
-    copy_assets(Path::new(&project_dir), &dest)?;
-    fs::write(dest.join("index.html"), html).map_err(|e| e.to_string())?;
+    export_webpage_to(&template_path, Path::new(&project_dir), &dest, &project_data)?;
 
     Ok(dest.to_string_lossy().into_owned())
 }
@@ -94,15 +105,12 @@ pub fn export_webpage(
 mod tests {
     use super::*;
     use std::path::PathBuf;
+    use tempfile::{tempdir, TempDir};
 
-    fn tmp() -> PathBuf {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let p = std::env::temp_dir().join(format!("kiny-webpage-test-{nanos}"));
-        fs::create_dir_all(&p).unwrap();
-        p
+    fn tmp(path: &str) -> (TempDir, PathBuf) {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join(path);
+        (dir, path)
     }
 
     #[test]
@@ -122,12 +130,12 @@ mod tests {
 
     #[test]
     fn copy_assets_copies_nested_files() {
-        let src = tmp();
+        let (_src_dir, src) = tmp("");
         fs::write(src.join("a.jpg"), [1u8, 2, 3]).unwrap();
         fs::create_dir_all(src.join("sub")).unwrap();
         fs::write(src.join("sub/b.mp3"), [4u8, 5]).unwrap();
 
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         copy_assets(&src, &dest).unwrap();
 
         assert_eq!(fs::read(dest.join("a.jpg")).unwrap(), vec![1u8, 2, 3]);
@@ -136,7 +144,7 @@ mod tests {
 
     #[test]
     fn copy_assets_takes_all_but_kin_and_manifest() {
-        let src = tmp();
+        let (_src_dir, src) = tmp("");
         fs::write(src.join("main.kin"), "开场").unwrap();
         fs::write(src.join("故事.kiw"), "{}").unwrap();
         fs::write(src.join("kiny.json"), "{}").unwrap();
@@ -144,7 +152,7 @@ mod tests {
         fs::create_dir_all(src.join("fonts")).unwrap();
         fs::write(src.join("fonts/楷体.woff2"), [9u8]).unwrap();
 
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         copy_assets(&src, &dest).unwrap();
 
         assert!(dest.join("skin.css").exists(), "css 应拷贝（导出页另有内联，原文件亦保留）");
@@ -156,7 +164,7 @@ mod tests {
 
     #[test]
     fn copy_assets_skips_hidden_and_node_modules() {
-        let src = tmp();
+        let (_src_dir, src) = tmp("");
         fs::create_dir_all(src.join(".git")).unwrap();
         fs::write(src.join(".git/x.png"), [1u8]).unwrap();
         fs::create_dir_all(src.join("node_modules")).unwrap();
@@ -164,7 +172,7 @@ mod tests {
         fs::write(src.join(".hidden.png"), [2u8]).unwrap();
         fs::write(src.join("keep.png"), [3u8]).unwrap();
 
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         copy_assets(&src, &dest).unwrap();
 
         assert!(dest.join("keep.png").exists());
@@ -174,23 +182,31 @@ mod tests {
     }
 
     #[test]
-    fn copy_assets_then_index_html_wins() {
-        // 项目根自带 index.html（.html 是可编辑资源之一）时，导出的页面必须最终胜出。
-        let src = tmp();
-        fs::write(src.join("index.html"), "作者的页面").unwrap();
-        let dest = tmp().join("out");
-        fs::create_dir_all(&dest).unwrap();
+    fn export_webpage_generated_index_wins_over_project_asset() {
+        // 项目根自带 index.html（.html 是可编辑资源之一）时，真实导出流水线必须让生成页面最终胜出。
+        let (_project_dir, project) = tmp("");
+        fs::write(project.join("index.html"), "作者的页面").unwrap();
 
-        copy_assets(&src, &dest).unwrap();
-        fs::write(dest.join("index.html"), "导出的页面").unwrap();
+        let (_output_dir, output) = tmp("");
+        let template = output.join("template.html");
+        fs::write(
+            &template,
+            r#"<script>window.__KINY_PROJECT__ = "__KINY_PROJECT_DATA__";</script>"#,
+        )
+        .unwrap();
+        let dest = output.join("out");
 
-        assert_eq!(fs::read_to_string(dest.join("index.html")).unwrap(), "导出的页面");
+        export_webpage_to(&template, &project, &dest, r#"{"name":"生成数据"}"#).unwrap();
+
+        let html = fs::read_to_string(dest.join("index.html")).unwrap();
+        assert!(html.contains(r#"window.__KINY_PROJECT__ = {"name":"生成数据"};"#));
+        assert!(!html.contains("作者的页面"));
     }
 
     #[test]
     fn prepare_export_dir_creates_dir_with_marker() {
         // 导出目录必须带标记：copy_assets 与 .kip 打包都靠它整棵跳过导出产物。
-        let dest = tmp().join("故事-web");
+        let (_dest_dir, dest) = tmp("故事-web");
         prepare_export_dir(&dest).unwrap();
         assert!(dest.is_dir());
         assert!(dest.join(EXPORT_MARKER).is_file(), "导出目录须打上标记");
@@ -200,13 +216,13 @@ mod tests {
     #[test]
     fn copy_assets_skips_marked_export_dir() {
         // 项目里已有的导出产物目录不作为资源拷贝——否则新导出里套一份陈旧的旧导出。
-        let src = tmp();
+        let (_src_dir, src) = tmp("");
         fs::write(src.join("a.png"), [1u8]).unwrap();
         fs::create_dir_all(src.join("故事-web")).unwrap();
         fs::write(src.join("故事-web").join(EXPORT_MARKER), "").unwrap();
         fs::write(src.join("故事-web/theme.css"), "旧").unwrap();
 
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         copy_assets(&src, &dest).unwrap();
 
         assert!(dest.join("a.png").exists());
@@ -217,7 +233,7 @@ mod tests {
     fn copy_assets_does_not_recurse_into_dest_inside_src() {
         // 导出目标就落在项目目录内（作者很自然会这么选）：遍历必须跳过它自己，
         // 否则边写边遍历地递归拷自己，目录无限加深直到路径超长炸掉。
-        let src = tmp();
+        let (_src_dir, src) = tmp("");
         fs::write(src.join("theme.css"), "x").unwrap();
         let dest = src.join("故事-web");
         prepare_export_dir(&dest).unwrap();
@@ -234,7 +250,7 @@ mod tests {
         // 目录一层层加深（实测到 374 层、路径 1748 字符），打包再把这堆副本一并收进去，最终因
         // 路径超长中途失败——磁盘上留下一个没有 central directory 的半截 zip，reader 只能报
         // 「不是合法的 zip / .kip」。这里跑一遍完整链路，断言三处修复合起来的最终状态。
-        let src = tmp();
+        let (_src_dir, src) = tmp("");
         fs::write(
             src.join("故事.kiw"),
             r#"{"name":"故事","version":"1.0.0","engine":"0.13.0","entry":"main.kin"}"#,
@@ -257,7 +273,7 @@ mod tests {
         assert!(!web.join("故事-web").exists(), "重复导出也不得自嵌套");
 
         // 打包 .kip：导出产物整棵排除，包里只剩项目本体。
-        let dest = tmp().join("out.kip");
+        let (_dest_dir, dest) = tmp("out.kip");
         crate::kip::export_kip(
             src.to_string_lossy().into_owned(),
             dest.to_string_lossy().into_owned(),
@@ -276,11 +292,11 @@ mod tests {
 
     #[test]
     fn copy_assets_makes_no_empty_dirs() {
-        let src = tmp();
+        let (_src_dir, src) = tmp("");
         fs::create_dir_all(src.join("only-kin")).unwrap();
         fs::write(src.join("only-kin/a.kin"), "x").unwrap();
 
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         copy_assets(&src, &dest).unwrap();
 
         assert!(!dest.join("only-kin").exists(), "只含 .kin 的目录不产出空目录");

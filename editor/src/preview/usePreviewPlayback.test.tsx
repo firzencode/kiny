@@ -57,7 +57,7 @@ describe('usePreviewPlayback', () => {
     window.HTMLMediaElement.prototype.pause = vi.fn()
   })
   afterEach(() => {
-    vi.runOnlyPendingTimers()
+    act(() => { vi.runOnlyPendingTimers() })
     vi.useRealTimers()
   })
 

@@ -430,6 +430,7 @@ mod tests {
     use super::*;
     use std::io::{Cursor, Write};
     use std::path::PathBuf;
+    use tempfile::{tempdir, TempDir};
 
     /// 在内存构造一个 .kip（zip）的字节，含给定 (相对路径, 内容) 条目。
     fn make_kip_bytes(entries: &[(&str, &str)]) -> Vec<u8> {
@@ -451,17 +452,17 @@ mod tests {
         extract_zip_reader(Cursor::new(make_kip_bytes(entries)), dest)
     }
 
-    fn tmp() -> PathBuf {
-        let p = std::env::temp_dir().join(format!("kiny-test-{}", uuid::Uuid::new_v4().simple()));
-        fs::create_dir_all(&p).unwrap();
-        p
+    fn tmp(path: &str) -> (TempDir, PathBuf) {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join(path);
+        (dir, path)
     }
 
     const GOOD_MANIFEST: &str = r#"{"name":"雾港之夜","version":"1.0.0","engine":"0.1.0","entry":"main.kin","author":"佚名","cover":"assets/c.jpg","description":"测试"}"#;
 
     #[test]
     fn extract_then_read_meta_ok() {
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         extract_kip(&[("kiny.json", GOOD_MANIFEST), ("main.kin", "=== 开场\n你好")], &dest).unwrap();
         let m = read_meta(&dest).unwrap();
         assert_eq!(m.name, "雾港之夜");
@@ -471,7 +472,7 @@ mod tests {
 
     #[test]
     fn read_meta_locates_kiw() {
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         extract_kip(&[("雾港之夜.kiw", GOOD_MANIFEST), ("main.kin", "=== 开场\n你好")], &dest).unwrap();
         let m = read_meta(&dest).unwrap();
         assert_eq!(m.name, "雾港之夜");
@@ -479,7 +480,7 @@ mod tests {
 
     #[test]
     fn read_meta_rejects_multiple_kiw() {
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         extract_kip(&[("a.kiw", GOOD_MANIFEST), ("b.kiw", GOOD_MANIFEST), ("main.kin", "x")], &dest).unwrap();
         let err = read_meta(&dest).unwrap_err();
         assert!(err.contains("多个"));
@@ -487,14 +488,14 @@ mod tests {
 
     #[test]
     fn missing_manifest_rejected() {
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         extract_kip(&[("main.kin", "=== 开场\n你好")], &dest).unwrap();
         assert!(read_meta(&dest).is_err());
     }
 
     #[test]
     fn missing_entry_file_rejected() {
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         extract_kip(&[("kiny.json", GOOD_MANIFEST)], &dest).unwrap(); // 无 main.kin
         let err = read_meta(&dest).unwrap_err();
         assert!(err.contains("入口"));
@@ -502,7 +503,7 @@ mod tests {
 
     #[test]
     fn bad_manifest_field_rejected() {
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         extract_kip(&[("kiny.json", r#"{"name":"","version":"1","engine":"0.1.0","entry":"main.kin"}"#), ("main.kin", "x")], &dest).unwrap();
         assert!(read_meta(&dest).is_err());
     }
@@ -510,7 +511,7 @@ mod tests {
     #[test]
     fn bad_field_error_names_actual_manifest() {
         // 字段错误文案须用真实 manifest 文件名（`<名>.kiw`），非硬编码「kiny.json」。
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         extract_kip(&[("雾港之夜.kiw", r#"{"name":"","version":"1","engine":"0.1.0","entry":"main.kin"}"#), ("main.kin", "x")], &dest).unwrap();
         let err = read_meta(&dest).unwrap_err();
         assert!(err.contains("雾港之夜.kiw"), "错误文案应含真实 manifest 名，实际：{err}");
@@ -519,7 +520,7 @@ mod tests {
 
     #[test]
     fn missing_entry_field_rejected() {
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         // kiny.json 无 entry 字段
         extract_kip(&[("kiny.json", r#"{"name":"x","version":"1","engine":"0.1.0"}"#), ("main.kin", "x")], &dest).unwrap();
         let err = read_meta(&dest).unwrap_err();
@@ -528,7 +529,7 @@ mod tests {
 
     #[test]
     fn zip_slip_entry_skipped() {
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         extract_kip(&[("kiny.json", GOOD_MANIFEST), ("main.kin", "x"), ("../evil.txt", "pwned")], &dest).unwrap();
         // enclosed_name() 拦截越界条目：dest 的父目录下不应出现 evil.txt
         assert!(!dest.parent().unwrap().join("evil.txt").exists());
@@ -536,7 +537,7 @@ mod tests {
 
     #[test]
     fn import_from_reader_extracts_validates_and_persists() {
-        let lib = tmp();
+        let (_lib_dir, lib) = tmp("");
         let bytes = make_kip_bytes(&[("kiny.json", GOOD_MANIFEST), ("main.kin", "=== 开场\n你好")]);
         let entry = super::import_from_reader(&lib, Cursor::new(bytes)).unwrap();
         assert_eq!(entry.name, "雾港之夜");
@@ -553,7 +554,7 @@ mod tests {
 
     #[test]
     fn import_from_reader_rejects_non_zip_and_cleans_up() {
-        let lib = tmp();
+        let (_lib_dir, lib) = tmp("");
         let err = super::import_from_reader(&lib, Cursor::new(b"not a zip".to_vec())).unwrap_err();
         assert!(err.contains("zip"));
         // 解压失败：lib 下不应残留任何临时目录。
@@ -566,7 +567,7 @@ mod tests {
 
     #[test]
     fn import_from_reader_rejects_bad_manifest_and_cleans_up() {
-        let lib = tmp();
+        let (_lib_dir, lib) = tmp("");
         // 合法 zip，但缺 main.kin 入口 → 校验失败。
         let bytes = make_kip_bytes(&[("kiny.json", GOOD_MANIFEST)]);
         let err = super::import_from_reader(&lib, Cursor::new(bytes)).unwrap_err();
@@ -579,9 +580,9 @@ mod tests {
     #[test]
     fn import_from_path_streams_file_and_persists() {
         // 桌面路径入口：把 .kip 字节先写进磁盘文件，再经 import_from_path 流式读入、解压落盘。
-        let lib = tmp();
+        let (_lib_dir, lib) = tmp("");
         let bytes = make_kip_bytes(&[("kiny.json", GOOD_MANIFEST), ("main.kin", "=== 开场\n你好")]);
-        let kip_path = tmp().join("雾港.kip");
+        let (_kip_dir, kip_path) = tmp("雾港.kip");
         fs::write(&kip_path, &bytes).unwrap();
         let entry = super::import_from_path(&lib, &kip_path).unwrap();
         assert_eq!(entry.name, "雾港之夜");
@@ -592,7 +593,7 @@ mod tests {
 
     #[test]
     fn import_from_path_missing_file_errors_without_leftover() {
-        let lib = tmp();
+        let (_lib_dir, lib) = tmp("");
         let err = super::import_from_path(&lib, &lib.join("不存在.kip")).unwrap_err();
         assert!(!err.is_empty());
         // 文件打不开：连临时目录都没建，lib 保持空。
@@ -601,7 +602,7 @@ mod tests {
 
     #[test]
     fn clean_stale_tmp_dirs_removes_leftovers_keeps_stories() {
-        let lib = tmp();
+        let (_lib_dir, lib) = tmp("");
         // 残留的半成品临时目录 + 一个正常 story 目录。
         fs::create_dir_all(lib.join(".tmp-deadbeef/sub")).unwrap();
         fs::write(lib.join(".tmp-deadbeef/x.kin"), "x").unwrap();
@@ -633,7 +634,7 @@ mod tests {
 
     #[test]
     fn save_write_list_read_delete_roundtrip() {
-        let dir = tmp();
+        let (_dir_guard, dir) = tmp("");
         let auto = serde_json::json!({"id":"auto","kind":"auto","snapshot":{"fingerprint":"fp"},"play":{},"meta":{"timestamp":1,"label":"开场"}});
         let manual = serde_json::json!({"id":"deadbeef","kind":"manual","snapshot":{},"play":{},"meta":{"timestamp":2,"label":"码头"}});
         super::write_save_in(&dir, &auto).unwrap();
@@ -648,7 +649,7 @@ mod tests {
 
     #[test]
     fn write_save_rejects_bad_id() {
-        let dir = tmp();
+        let (_dir_guard, dir) = tmp("");
         let bad = serde_json::json!({"id":"../evil","kind":"manual"});
         assert!(super::write_save_in(&dir, &bad).is_err());
         // 缺 id 字段也拒。
@@ -659,7 +660,7 @@ mod tests {
     fn write_save_overwrites_and_leaves_no_tmp() {
         // 原子写（tmp + rename）：覆盖已有存档必须生效（Windows rename 到已存在路径会失败，须处理），
         // 且成功后目录里不残留 .tmp 中间文件。
-        let dir = tmp();
+        let (_dir_guard, dir) = tmp("");
         super::write_save_in(&dir, &serde_json::json!({"id":"auto","n":1})).unwrap();
         super::write_save_in(&dir, &serde_json::json!({"id":"auto","n":2})).unwrap();
         let got = super::read_save_in(&dir, "auto").unwrap().unwrap();
@@ -673,7 +674,7 @@ mod tests {
 
     #[test]
     fn zip_entry_count_limit_rejected() {
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         let owned: Vec<(String, String)> = (0..12).map(|i| (format!("f{i}.txt"), "x".to_string())).collect();
         let entries: Vec<(&str, &str)> = owned.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
         let limits = super::ZipLimits { max_entries: 10, max_file_bytes: 1024, max_total_bytes: 8192 };
@@ -683,7 +684,7 @@ mod tests {
 
     #[test]
     fn zip_single_file_size_limit_rejected() {
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         let big = "0".repeat(4096); // 高压缩比内容：几十字节 zip 解出 4KB
         let limits = super::ZipLimits { max_entries: 100, max_file_bytes: 1024, max_total_bytes: 1024 * 1024 };
         let err = super::extract_zip_reader_limited(
@@ -695,7 +696,7 @@ mod tests {
 
     #[test]
     fn zip_total_size_limit_rejected_across_entries() {
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         let chunk = "0".repeat(2048); // 单文件 2KB 都在单文件限内，累计超总限
         let limits = super::ZipLimits { max_entries: 100, max_file_bytes: 4096, max_total_bytes: 3000 };
         let err = super::extract_zip_reader_limited(
@@ -707,7 +708,7 @@ mod tests {
 
     #[test]
     fn zip_within_limits_ok() {
-        let dest = tmp().join("out");
+        let (_dest_dir, dest) = tmp("out");
         let limits = super::ZipLimits { max_entries: 100, max_file_bytes: 4096, max_total_bytes: 8192 };
         super::extract_zip_reader_limited(
             Cursor::new(make_kip_bytes(&[("kiny.json", GOOD_MANIFEST), ("main.kin", "=== 开场\n你好")])),
@@ -719,7 +720,7 @@ mod tests {
     #[test]
     fn stories_with_auto_save_scans_root() {
         // Q3：书架批量探测——只返回「含 auto.json」的合法 storyId，忽略仅手动存档 / 空目录 / 非法名。
-        let root = tmp();
+        let (_root_dir, root) = tmp("");
         let sid_a = "0a1b2c3d4e5f60718293a4b5c6d7e8f9"; // 有 auto
         let sid_b = "1111222233334444555566667777888"; // 仅手动
         let sid_c = "aaaabbbbccccddddeeeeffff00001111"; // 空目录
@@ -739,7 +740,7 @@ mod tests {
     #[test]
     fn stories_with_auto_save_missing_root_empty() {
         // saves 根不存在 → 空集（不 panic）。
-        let root = tmp().join("nope");
+        let (_root_dir, root) = tmp("nope");
         assert!(super::stories_with_auto_save_in(&root).is_empty());
     }
 
@@ -755,7 +756,7 @@ mod tests {
         // locate 用例：建临时目录、touch 每个文件名、跑 locate_manifest 判定同 findManifest。
         for c in fx["locate"].as_array().unwrap() {
             let desc = c["desc"].as_str().unwrap();
-            let dir = tmp().join("loc");
+            let (_dir_guard, dir) = tmp("loc");
             fs::create_dir_all(&dir).unwrap();
             for n in c["names"].as_array().unwrap() {
                 fs::write(dir.join(n.as_str().unwrap()), b"").unwrap();

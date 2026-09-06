@@ -1,111 +1,48 @@
-import { describe, it, expect } from 'vitest'
-import { loadProjectFromFiles, analyze, resolveStart, plainText } from '@kiny/engine'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 import type { ValidatedProgram } from '@kiny/engine'
-import type { ResolveAsset, InteractionStep } from '@kiny/player'
+import { replay } from '@kiny/player'
+import type { InteractionStep, PlayState, ResolveAsset } from '@kiny/player'
 import { computePreview } from './computePreview'
 
-const RESOLVE: ResolveAsset = (n) => 'mem://' + n
+vi.mock('@kiny/player', () => ({ replay: vi.fn() }))
 
-/** 简写：位置序列 → choice 交互步序列。 */
-const choices = (...ps: number[]): InteractionStep[] => ps.map((pos) => ({ kind: 'choice', pos }))
+const replayMock = vi.mocked(replay)
+const program = {} as ValidatedProgram
+const start = 'opening:main.kin'
+const seq: InteractionStep[] = [
+  { kind: 'choice', pos: 0 },
+  { kind: 'input', text: '晓' },
+]
+const resolve: ResolveAsset = (name) => `mem://${name}`
+const prevPlay = { ended: false } as PlayState
 
-function prog(kin: string): ValidatedProgram {
-  const res = loadProjectFromFiles(
-    JSON.stringify({ name: 't', version: '1.0.0', engine: '0.1.0', entry: 'main.kin' }),
-    new Map([['main.kin', kin]]),
-  )
-  if (!res.ok) throw new Error('load')
-  const { program } = analyze(res.files)
-  if (!program) throw new Error('analyze')
-  return program
-}
-function startOf(p: ValidatedProgram) { return resolveStart(p, 'main.kin')! }
+beforeEach(() => replayMock.mockReset())
 
-const TREE = `开场。
-* [A] -> a
-* [B] -> b
-=== a ===
-进了 A。
-* [A1] -> end
-* [A2] -> end
-=== b ===
--> END
-=== end ===
-收束。
--> END
-`
+describe('computePreview 薄投影', () => {
+  it.each([
+    ['program', null, start],
+    ['start', program, null],
+  ] as const)('%s 缺失时冻结上一帧，不调用 replay', (_missing, currentProgram, currentStart) => {
+    const result = computePreview(currentProgram, currentStart, 7, seq, resolve, prevPlay)
 
-describe('computePreview', () => {
-  it('有效 program + 空交互序列：advance 到首个暂停点、stale=false', () => {
-    const p = prog(TREE)
-    const r = computePreview(p, startOf(p), 7, [], RESOLVE, null)
-    expect(r.stale).toBe(false)
-    expect(r.interactionSeq).toEqual([])
-    expect(r.play!.choices.map((c) => plainText(c.spans))).toEqual(['A', 'B'])
+    expect(replayMock).not.toHaveBeenCalled()
+    expect(result).toEqual({ play: prevPlay, interactionSeq: seq, stale: true, sfx: [] })
+    expect(result.play).toBe(prevPlay)
+    expect(result.interactionSeq).toBe(seq)
   })
 
-  it('有效路径：完整应用、保位到叶子', () => {
-    const p = prog(TREE)
-    const r = computePreview(p, startOf(p), 7, choices(0, 1), RESOLVE, null)
-    expect(r.interactionSeq).toEqual(choices(0, 1))
-    expect(r.play!.ended).toBe(true)
-  })
+  it('向 replay 透传入参，投影 state / sfx 并按 appliedCount 截取序列', () => {
+    const state = { ended: true } as PlayState
+    const sfx = ['mem://done.mp3']
+    replayMock.mockReturnValue({ state, appliedCount: 1, sfx })
 
-  it('分歧（位置越界）：交互序列截到一致前缀', () => {
-    const p = prog(TREE)
-    const r = computePreview(p, startOf(p), 7, choices(0, 9), RESOLVE, null)
-    expect(r.interactionSeq).toEqual(choices(0))
-    expect(r.play!.choices.map((c) => plainText(c.spans))).toEqual(['A1', 'A2'])
-  })
+    const result = computePreview(program, start, 7, seq, resolve, prevPlay)
 
-  it('input 步：吃 {kind:input}、保位停在输入框、序列含该步', () => {
-    const INPUT = `~ let name = "旅人"
-开场。
-* [进] -> a
-=== a ===
-@input(name, "名字")
-你好，{name}。
--> END
-`
-    const p = prog(INPUT)
-    // 走到 @input（choice 进 → 停输入框），提交 '晓' 应用完整
-    const atInput = computePreview(p, startOf(p), 7, choices(0), RESOLVE, null)
-    expect(atInput.play!.input).toEqual({ placeholder: '名字' })
-    const seq: InteractionStep[] = [{ kind: 'choice', pos: 0 }, { kind: 'input', text: '晓' }]
-    const r = computePreview(p, startOf(p), 7, seq, RESOLVE, null)
-    expect(r.interactionSeq).toEqual(seq)
-    expect(r.play!.ended).toBe(true)
-    const prose = r.play!.log.filter((e) => e.kind === 'narration').map((e: any) => plainText(e.spans))
-    expect(prose).toContain('你好，晓。')
-  })
-
-  it('program 为 null：冻结上一帧 play、stale=true、交互序列原样保留', () => {
-    const p = prog(TREE)
-    const good = computePreview(p, startOf(p), 7, choices(0), RESOLVE, null)
-    const frozen = computePreview(null, null, 7, choices(0), RESOLVE, good.play)
-    expect(frozen.stale).toBe(true)
-    expect(frozen.play).toBe(good.play)
-    expect(frozen.interactionSeq).toEqual(choices(0))
-  })
-
-  it('确定性：同 seed+交互序列多次得逐字一致 play', () => {
-    const p = prog(TREE)
-    const a = computePreview(p, startOf(p), 7, choices(0, 0), RESOLVE, null)
-    const b = computePreview(p, startOf(p), 7, choices(0, 0), RESOLVE, null)
-    expect(a.play).toEqual(b.play)
-  })
-
-  it('sfx：透传末步音效；program 为 null 的冻结分支为空', () => {
-    const SFX = `开场。
-* [A] -> a
-=== a ===
-@sfx("s.mp3")
-进 A。
--> END
-`
-    const p = prog(SFX)
-    const r = computePreview(p, startOf(p), 7, choices(0), RESOLVE, null)
-    expect(r.sfx).toEqual(['mem://s.mp3'])
-    expect(computePreview(null, null, 7, choices(0), RESOLVE, r.play).sfx).toEqual([])
+    expect(replayMock).toHaveBeenCalledOnce()
+    expect(replayMock).toHaveBeenCalledWith(program, start, 7, seq, resolve)
+    expect(result).toEqual({ play: state, interactionSeq: [seq[0]], stale: false, sfx })
+    expect(result.play).toBe(state)
+    expect(result.interactionSeq).not.toBe(seq)
+    expect(result.sfx).toBe(sfx)
   })
 })

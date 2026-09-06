@@ -37,7 +37,7 @@ describe('NewProjectDialog', () => {
     setup()
     await userEvent.type(screen.getByLabelText('项目名称'), '/:*?')
     await userEvent.click(screen.getByRole('button', { name: '浏览…' }))
-    await waitFor(() => {})
+    await waitFor(() => expect(screen.getByLabelText('位置')).toHaveValue('D:\\小说'))
     expect(screen.getByRole('button', { name: '创建' })).toBeDisabled()
   })
 
@@ -61,10 +61,12 @@ describe('NewProjectDialog', () => {
   })
 
   it('浏览取消（返 null）→ 位置保持空、创建仍置灰', async () => {
-    setup({ onBrowse: vi.fn(async () => null) })
+    const onBrowse = vi.fn(async () => null)
+    setup({ onBrowse })
     await userEvent.type(screen.getByLabelText('项目名称'), '雾港')
     await userEvent.click(screen.getByRole('button', { name: '浏览…' }))
-    await waitFor(() => {})
+    await waitFor(() => expect(onBrowse).toHaveBeenCalledOnce())
+    expect(screen.getByLabelText('位置')).toHaveValue('')
     expect(screen.getByRole('button', { name: '创建' })).toBeDisabled()
   })
 

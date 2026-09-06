@@ -76,6 +76,66 @@ describe('StoryLog', () => {
       expect(img.getAttribute('alt')).toBe('')
     })
 
+    it('插图初始 pending，load 后只结算一次为 visible 并通知内容增长', () => {
+      const onContentGrow = vi.fn()
+      const { container } = render(<StoryLog entries={[IMG]} autoScroll={false} onContentGrow={onContentGrow} />)
+      const img = container.querySelector('img')!
+      onContentGrow.mockClear() // 忽略 StoryLog 挂载时的常规内容增长通知
+      expect(img).toHaveAttribute('data-visibility', 'pending')
+      fireEvent.load(img)
+      expect(img).toHaveAttribute('data-visibility', 'visible')
+      fireEvent.load(img)
+      fireEvent.error(img)
+      expect(onContentGrow).toHaveBeenCalledTimes(1)
+    })
+
+    it('加载失败也只结算一次为 visible，使原生 alt 不被透明态隐藏', () => {
+      const onContentGrow = vi.fn()
+      const { container } = render(<StoryLog entries={[IMG]} autoScroll={false} onContentGrow={onContentGrow} />)
+      const img = container.querySelector('img')!
+      onContentGrow.mockClear()
+      fireEvent.error(img)
+      expect(img).toHaveAttribute('data-visibility', 'visible')
+      expect(img).toHaveAttribute('alt', '昏暗的酒馆内景')
+      fireEvent.load(img)
+      expect(onContentGrow).toHaveBeenCalledTimes(1)
+    })
+
+    it('已结算插图的无关重渲染不重播 pending', () => {
+      const { container, rerender } = render(<StoryLog entries={[IMG]} />)
+      fireEvent.load(container.querySelector('img')!)
+      rerender(<StoryLog entries={[IMG]} autoScroll={false} />)
+      expect(container.querySelector('img')).toHaveAttribute('data-visibility', 'visible')
+    })
+
+    it('@clear 后同一下标再次插入同一张图也会重新 pending，并独立通知内容增长', () => {
+      const onContentGrow = vi.fn()
+      const { container, rerender } = render(
+        <StoryLog entries={[IMG]} autoScroll={false} onContentGrow={onContentGrow} />,
+      )
+      fireEvent.load(container.querySelector('img')!)
+      onContentGrow.mockClear()
+      const next: LogEntry = { ...IMG }
+      rerender(<StoryLog entries={[next]} autoScroll={false} onContentGrow={onContentGrow} />)
+      const img = container.querySelector('img')!
+      expect(img).toHaveAttribute('src', IMG.src)
+      expect(img).toHaveAttribute('data-visibility', 'pending')
+      fireEvent.load(img)
+      expect(img).toHaveAttribute('data-visibility', 'visible')
+      expect(onContentGrow).toHaveBeenCalledTimes(1)
+    })
+
+    it('prefers-reduced-motion 时首帧直接可见', () => {
+      const spy = vi.spyOn(window, 'matchMedia').mockReturnValue({
+        matches: true, media: '(prefers-reduced-motion: reduce)', onchange: null,
+        addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })
+      const { container } = render(<StoryLog entries={[IMG]} />)
+      expect(container.querySelector('img')).toHaveAttribute('data-visibility', 'visible')
+      spy.mockRestore()
+    })
+
     it('插图不挂 RevealingLine（无揭示过程）', () => {
       const { container } = render(<StoryLog entries={[IMG]} reveal={{ speed: 100, fade: 50 }} />)
       expect(container.querySelector('.narration-reveal')).toBeNull()

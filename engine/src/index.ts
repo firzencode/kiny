@@ -8,8 +8,8 @@ export type {
   Command, InlineSegment, InlineStyle, RichTextIssue,
 } from './parser'
 // analyze
-export { analyze, resolveStart, openingKnotName, COMMAND_NAMES } from './analyze'
-export type { Diagnostic, AnalyzeResult, ValidatedProgram } from './analyze'
+export { analyze, resolveStart, openingKnotName, COMMAND_CATALOG, COMMAND_NAMES } from './analyze'
+export type { Diagnostic, AnalyzeResult, ValidatedProgram, KinCommandDescriptor } from './analyze'
 // runtime
 export { createStory, restoreStory, Story, RuntimeError, plainText } from './runtime'
 export type { OutputEvent, ChoiceView, StoryOptions, StorySnapshot, RichSpan, PauseKind, PanelSlot } from './runtime'

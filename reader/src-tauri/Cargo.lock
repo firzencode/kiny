@@ -2228,7 +2228,7 @@ dependencies = [
 
 [[package]]
 name = "kiny-reader"
-version = "0.15.0"
+version = "0.16.0"
 dependencies = [
  "log",
  "serde",
@@ -2241,6 +2241,7 @@ dependencies = [
  "tauri-plugin-fs",
  "tauri-plugin-log",
  "tauri-plugin-opener",
+ "tempfile",
  "uuid",
  "windows-sys 0.59.0",
  "zip",

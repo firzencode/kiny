@@ -464,6 +464,104 @@ button {
 .todo-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .todo-line { flex: 0 0 auto; font-size: 10px; font-family: ui-monospace, monospace; color: var(--text-faint); }
 
+/* ---------- 常用 Kin 命令 ---------- */
+.favorite-commands {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 210px;
+  min-height: 0;
+  max-height: 32%;
+  overflow: hidden;
+  background: var(--bg-1);
+  border-top: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+.favorite-commands.collapsed { flex: 0 0 auto; }
+.favorite-commands-head { flex: none; }
+.favorite-manage {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 11px;
+  cursor: pointer;
+}
+.favorite-manage:hover { color: var(--text); }
+.favorite-command-list { flex: 1; min-height: 0; overflow: auto; padding: 0 8px 4px; }
+.favorite-command-item { display: flex; align-items: center; gap: 4px; }
+.favorite-command-pick {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  color: var(--text-dim);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.favorite-command-pick:hover:not(:disabled) { color: var(--text); background: var(--bg-2); }
+.favorite-command-pick:disabled { cursor: not-allowed; opacity: .48; }
+.favorite-command-pick > span { font: 12px ui-monospace, monospace; color: var(--accent); }
+.favorite-command-pick > code { max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--text-faint); font-size: 10px; white-space: nowrap; }
+.favorite-command-actions { display: flex; flex: none; gap: 2px; }
+.favorite-command-actions button,
+.favorite-command-foot button {
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text-dim);
+  background: var(--bg-2);
+  font-size: 10px;
+  cursor: pointer;
+}
+.favorite-command-actions button { width: 22px; height: 22px; padding: 0; }
+.favorite-command-actions button:disabled { opacity: .3; cursor: default; }
+.favorite-command-foot { flex: none; display: flex; justify-content: flex-end; gap: 5px; padding: 5px 8px 8px; }
+.favorite-command-foot button { padding: 4px 7px; }
+.favorite-command-foot button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ---------- Kin 命令面板 ---------- */
+.command-palette { width: 680px; max-width: 100%; max-height: min(680px, 88vh); }
+.command-palette-head { flex: none; padding: 18px 20px 12px; }
+.command-palette-title { margin-bottom: 10px; color: var(--text); font-size: 13px; }
+.command-palette-input { width: 100%; }
+.command-palette-results { min-height: 0; overflow: auto; padding: 0 12px 14px; }
+.command-palette-option { display: flex; align-items: center; border-radius: 7px; }
+.command-palette-option.active { background: var(--accent-soft); }
+.command-palette-pick {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(120px, .7fr) minmax(190px, 1fr);
+  gap: 3px 14px;
+  padding: 9px 10px;
+  border: none;
+  color: var(--text-dim);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.command-palette-name { color: var(--accent); font: 12.5px ui-monospace, monospace; }
+.command-palette-signature { overflow: hidden; color: var(--text-dim); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.command-palette-description { grid-column: 1 / -1; color: var(--text-faint); font-size: 11.5px; }
+.command-favorite {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  margin-right: 7px;
+  border: none;
+  border-radius: 6px;
+  color: var(--text-faint);
+  background: transparent;
+  font-size: 18px;
+  cursor: pointer;
+}
+.command-favorite:hover, .command-favorite.on { color: var(--accent); background: var(--bg-2); }
+.command-palette-empty { padding: 48px 20px 58px; color: var(--text-faint); text-align: center; }
+
 /* ---------- 项目级搜索弹窗（T123）---------- */
 /* 外壳复用 .help-scrim / .help-dlg（同一套遮罩、圆角、关闭键）。 */
 .search-dlg { width: 720px; max-width: 100%; max-height: 100%; }
