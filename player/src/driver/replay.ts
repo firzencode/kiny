@@ -1,5 +1,9 @@
-import { createStory, plainText } from '@kiny/engine'
-import type { ValidatedProgram, Story } from '@kiny/engine'
+import { createStory, plainText, parseStoryReplayPoint } from '@kiny/engine'
+import type { ValidatedProgram, Story, StoryReplayPoint, StorageBackend } from '@kiny/engine'
+import { createHistoryStorageSession, createShadowStorageSession } from '../storage/session'
+import type { StorageSession } from '../storage/session'
+import type { StorageTrace } from '../storage/trace'
+import type { StorageImage } from '../storage/localStorage'
 import { initialState, advance, choose, submitInput, type PlayState } from './storyDriver'
 import type { ResolveAsset } from '../host/commands'
 
@@ -16,7 +20,17 @@ export type InteractionStep =
   | { kind: 'choice'; pos: number; text?: string }
   | { kind: 'input'; text: string }
 
+export interface ReplayOptions {
+  storage?:{backend:StorageBackend;trace:StorageTrace}
+  checkpoint?:StoryReplayPoint
+  /** 已保存的错误停止点：只重现历史错误，始终保留无真实 I/O 权限。 */
+  expectError?:boolean
+  shadow?:{image:StorageImage;trace:StorageTrace}
+}
 export interface ReplayResult {
+  storageSession?:StorageSession
+  resumeFromCheckpoint?:boolean
+  failure?:{kind:'storage-history'|'checkpoint';message:string}
   /** 重建到最远一致点的 PlayState。 */
   state: PlayState
   /**
@@ -48,8 +62,23 @@ function replayCore(
   seed: number,
   seq: InteractionStep[],
   resolve: ResolveAsset,
+  options: ReplayOptions = {},
 ): ReplayToStoryResult {
-  const story = createStory(program, { start, seed })
+  let storageSession:StorageSession|undefined
+  let checkpoint:StoryReplayPoint|undefined
+  let validationKind:'checkpoint'|'storage-history'='checkpoint'
+  try {
+    if(options.storage && options.shadow)throw new Error('不能同时提供真实与影子存储上下文')
+    checkpoint=options.checkpoint===undefined?undefined:parseStoryReplayPoint(options.checkpoint)
+    if(options.expectError && !checkpoint)throw new Error('错误停止点缺少检查点')
+    validationKind='storage-history'
+    storageSession=options.storage?createHistoryStorageSession(options.storage.trace):options.shadow?createShadowStorageSession(options.shadow.image,options.shadow.trace):undefined
+  }catch(e) {
+    return {story:createStory(program,{start,seed}),state:initialState,appliedCount:0,sfx:[],failure:{kind:validationKind,message:(e as Error).message}}
+  }
+  // 暂停档恢复到实际暂停点；正文中途档才按解释器精确位置截停。
+  const preciseCheckpoint=!options.expectError && checkpoint?.boundary==='event'?checkpoint:undefined
+  const story = createStory(program, { start, seed, storage:storageSession?.execution, replayStop:preciseCheckpoint })
   const first = advance(story, initialState, resolve)
   let state = first.state
   let sfx = first.sfx // 只保留最后一步的瞬时 sfx，中间历史步全部丢弃
@@ -80,7 +109,25 @@ function replayCore(
     }
     appliedCount++
   }
-  return { story, state, appliedCount, sfx }
+  const result:ReplayToStoryResult={story,state,appliedCount,sfx,...(storageSession?{storageSession}:{})}
+  if(options.expectError) {
+    if(!state.error || appliedCount!==seq.length || JSON.stringify(story.captureReplayPoint())!==JSON.stringify(checkpoint))result.failure={kind:'checkpoint',message:'错误停止点与当前故事不一致，无法恢复'}
+    else if(options.storage && storageSession!.cursor!==options.storage.trace.entries.length)result.failure={kind:'storage-history',message:'持久化存储历史未完整恢复'}
+    else result.resumeFromCheckpoint=true
+    return result
+  }
+  const point=story.captureReplayPoint()
+  const checkpointMatches=!checkpoint || (appliedCount===seq.length && point.interactions===checkpoint.interactions && point.storage===checkpoint.storage &&
+    (checkpoint.boundary==='pause' ? !state.error && (story.hasEnded || story.currentInput!==null || story.currentChoices.length>0) : story.atReplayBoundary))
+  if(state.error?.storageCode)result.failure={kind:'storage-history',message:state.error.message}
+  else if(!checkpointMatches)result.failure={kind:'checkpoint',message:'重放检查点与当前故事不一致，无法恢复'}
+  else if(options.storage && storageSession!.cursor!==options.storage.trace.entries.length)result.failure={kind:'storage-history',message:'持久化存储历史未完整恢复'}
+  if(!result.failure) {
+    if(options.storage)storageSession!.activateLive(options.storage.backend)
+    if(preciseCheckpoint)story.releaseReplayBoundary()
+    if(checkpoint)result.resumeFromCheckpoint=true
+  }
+  return result
 }
 
 /** 确定性保位重放：重建到交互序列 seq 的最远一致点。算法与分歧处理见 {@link replayCore}。 */
@@ -90,9 +137,10 @@ export function replay(
   seed: number,
   seq: InteractionStep[],
   resolve: ResolveAsset,
+  options: ReplayOptions = {},
 ): ReplayResult {
-  const r = replayCore(program, start, seed, seq, resolve)
-  return { state: r.state, appliedCount: r.appliedCount, sfx: r.sfx }
+  const r = replayCore(program, start, seed, seq, resolve, options)
+  return { state: r.state, appliedCount: r.appliedCount, sfx: r.sfx, ...(r.storageSession?{storageSession:r.storageSession}:{}), ...(r.resumeFromCheckpoint?{resumeFromCheckpoint:true}:{}), ...(r.failure?{failure:r.failure}:{}) }
 }
 
 /** 同 {@link replay}，额外返回内部创建的活 Story，供调用方在重放到的位置继续现场 `chooseStep` / `submitInputStep` / `step`。 */
@@ -102,6 +150,7 @@ export function replayToStory(
   seed: number,
   seq: InteractionStep[],
   resolve: ResolveAsset,
+  options: ReplayOptions = {},
 ): ReplayToStoryResult {
-  return replayCore(program, start, seed, seq, resolve)
+  return replayCore(program, start, seed, seq, resolve, options)
 }

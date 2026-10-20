@@ -8,6 +8,8 @@ import type { PreviewPort, PreviewSnapshot } from '../ai/actions'
  * 写错就退化成 restart，而 UI 那边起点处按钮是禁用的、点不到，测不出来。
  */
 export interface PreviewPortDeps {
+  forward?:(next:InteractionStep)=>PreviewSnapshot
+  restart?:()=>PreviewSnapshot
   getSeq(): InteractionStep[]
   getPlay(): PlayState | null
   getStale(): boolean
@@ -49,9 +51,9 @@ export function makePreviewPort(d: PreviewPortDeps): PreviewPort {
   }
   return {
     snapshot,
-    choose: (pos) => step([...d.getSeq(), { kind: 'choice', pos }], true),
-    submitInput: (text) => step([...d.getSeq(), { kind: 'input', text }], true),
-    restart: () => step([]),
+    choose: (pos) => {if(d.forward){d.cancel();return trim(d.forward({kind:'choice',pos}))}return step([...d.getSeq(), { kind: 'choice', pos }], true)},
+    submitInput: (text) => {if(d.forward){d.cancel();return trim(d.forward({kind:'input',text}))}return step([...d.getSeq(), { kind: 'input', text }], true)},
+    restart: () => {if(d.restart){d.cancel();return trim(d.restart())}return step([])},
     back: () => {
       const seq = d.getSeq()
       // 已在起点：**不重算**。slice(0,-1) 得空数组，重算等于 restart——那会把作者/agent

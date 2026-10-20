@@ -38,3 +38,14 @@ describe('cli run 编排', () => {
     expect(term.out[0]).toBe('测试项目')
   })
 })
+it('reports an unsupported storage command with file and line and exits 1',async()=>{
+ const {mkdtempSync,writeFileSync,rmSync}=await import('node:fs')
+ const {tmpdir}=await import('node:os'),{join}=await import('node:path')
+ const dir=mkdtempSync(join(tmpdir(),'kiny-storage-cli-'))
+ try {
+  writeFileSync(join(dir,'project.kiw'),JSON.stringify({name:'storage',engine:'0.1.0',version:'1',entry:'main.kin'}))
+  writeFileSync(join(dir,'main.kin'),'@storage_set("x",1)\n-> END')
+  const term=fakeTerm();expect(await run([dir],term)).toBe(1)
+  expect(term.out.join('\n')).toContain('main.kin:1');expect(term.out.join('\n')).toContain('不支持持久化存储')
+ }finally{rmSync(dir,{recursive:true,force:true})}
+})

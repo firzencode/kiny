@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ask } from '@tauri-apps/plugin-dialog'
-import type { Story, ValidatedProgram } from '@kiny/engine'
-import { type PlayState, type ResolveAsset, type CharacterTable } from '@kiny/player'
+import type { Story, ValidatedProgram, StorageBackend } from '@kiny/engine'
+import { createLibraryStorage,createStorageExecution,type PlayState, type ResolveAsset, type CharacterTable } from '@kiny/player'
 import { listLibrary, importKip, deleteStory, pickKipFile } from './library/store'
 import { loadStory } from './reading/loadStory'
 import { subscribeKipDrop } from './library/importDrop'
@@ -14,7 +14,7 @@ import { AUTO_SAVE_ID } from './saves/types'
 import type { LibraryItem } from './types'
 import { logErrorEntry, ErrorDetailsDialog, type ErrorSource } from '@kiny/error-report'
 
-type Reading = { story: Story; program: ValidatedProgram; storyId: string; resolveAsset: ResolveAsset; initial?: PlayState; title: string; projectCss: string; characters: CharacterTable }
+type Reading = { storageBackend:StorageBackend; story: Story; program: ValidatedProgram; storyId: string; resolveAsset: ResolveAsset; initial?: PlayState; title: string; projectCss: string; characters: CharacterTable }
 type View = { kind: 'library' } | { kind: 'reading'; reading: Reading }
 
 export function App() {
@@ -121,15 +121,15 @@ export function App() {
   }
 
   async function doOpenStory(item: LibraryItem, mode: OpenMode) {
-    const out = await loadStory(item.dir)
+    const out = await loadStory(item.dir,undefined,meta=>createLibraryStorage(meta.id,item.id))
     if (!out.ok) { logErrorEntry({ source: 'operation:openStory', message: out.message }); setError(out.message); return }
     const enter = (story: Story, initial?: PlayState) =>
-      setView({ kind: 'reading', reading: { story, program: out.program, storyId: item.id, resolveAsset: out.resolveAsset, initial, title: out.title, projectCss: out.projectCss, characters: out.characters } })
+      setView({ kind: 'reading', reading: { storageBackend:out.storage,story, program: out.program, storyId: item.id, resolveAsset: out.resolveAsset, initial, title: out.title, projectCss: out.projectCss, characters: out.characters } })
     try {
       if (mode === 'continue') {
         const save = await readSave(item.id, AUTO_SAVE_ID)
         if (save) {
-          const res = restoreSave(out.program, save)
+          const res = restoreSave(out.program, save,createStorageExecution(out.storage))
           if (res.ok) { enter(res.story, res.play); return } // 从续读存档态起（已在暂停点）
           // 故事更新过 / 存档损坏：优雅降级，从头开始并提示。
           setError(

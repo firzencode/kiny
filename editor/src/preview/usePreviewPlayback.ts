@@ -1,3 +1,4 @@
+import {restorePreviewStory,type PreviewStorageRun} from './storage'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createStory } from '@kiny/engine'
 import type { ValidatedProgram, Story } from '@kiny/engine'
@@ -19,16 +20,16 @@ export interface PreviewPlayback {
   reveal: RevealBinding | undefined
   onContentClick: (() => void) | undefined
   /** 从故事开头完整播一遍(等价 usePlayback 挂载时的行为)。 */
-  restart: (program: ValidatedProgram, start: string, seed: number, resolve: ResolveAsset) => void
+  restart: (program: ValidatedProgram, start: string, seed: number, resolve: ResolveAsset, storage?:PreviewStorageRun) => void
   /** 瞬时补到 priorSeq 的位置，再对新追加的这一步(pos)播动画。 */
   choose: (
     program: ValidatedProgram, start: string, seed: number,
-    priorSeq: InteractionStep[], pos: number, resolve: ResolveAsset,
+    priorSeq: InteractionStep[], pos: number, resolve: ResolveAsset, storage?:PreviewStorageRun,
   ) => void
   /** 对偶 choose：瞬时补到 priorSeq 的位置(停在输入暂停点)，再对提交的这一步(text)播后续正文动画。 */
   submit: (
     program: ValidatedProgram, start: string, seed: number,
-    priorSeq: InteractionStep[], text: string, resolve: ResolveAsset,
+    priorSeq: InteractionStep[], text: string, resolve: ResolveAsset, storage?:PreviewStorageRun,
   ) => void
   /** 立即中止在飞动画(不再提交任何后续状态)。编辑触发重算时调用，编辑优先。 */
   cancel: () => void
@@ -152,16 +153,17 @@ export function usePreviewPlayback(
     commit(gen, first.state, first.sfx, first.pendingSleep)
   }, [commit])
 
-  const restart = useCallback((program: ValidatedProgram, start: string, seed: number, resolve: ResolveAsset) => {
-    const story = createStory(program, { start, seed })
+  const restart = useCallback((program: ValidatedProgram, start: string, seed: number, resolve: ResolveAsset, storage?:PreviewStorageRun) => {
+    if(storage)storage.started=true
+    const story = createStory(program, { start, seed,storage:storage?.live.execution })
     run(story, resolve, step(story, initialState, resolve))
   }, [run])
 
   const choose = useCallback((
     program: ValidatedProgram, start: string, seed: number,
-    priorSeq: InteractionStep[], pos: number, resolve: ResolveAsset,
+    priorSeq: InteractionStep[], pos: number, resolve: ResolveAsset, storage?:PreviewStorageRun,
   ) => {
-    const r = replayToStory(program, start, seed, priorSeq, resolve)
+    const r = storage?restorePreviewStory(program,start,seed,priorSeq,resolve,storage):replayToStory(program, start, seed, priorSeq, resolve)
     const idx = r.state.choices[pos]?.index
     if (idx == null) return
     run(r.story, resolve, chooseStep(r.story, r.state, idx, resolve))
@@ -169,9 +171,9 @@ export function usePreviewPlayback(
 
   const submit = useCallback((
     program: ValidatedProgram, start: string, seed: number,
-    priorSeq: InteractionStep[], text: string, resolve: ResolveAsset,
+    priorSeq: InteractionStep[], text: string, resolve: ResolveAsset, storage?:PreviewStorageRun,
   ) => {
-    const r = replayToStory(program, start, seed, priorSeq, resolve)
+    const r = storage?restorePreviewStory(program,start,seed,priorSeq,resolve,storage):replayToStory(program, start, seed, priorSeq, resolve)
     if (r.state.input === null) return // 重放没停在输入暂停点（脚本变化）→ 放弃动画，等编辑重算恢复
     run(r.story, resolve, submitInputStep(r.story, r.state, text, resolve))
   }, [run])

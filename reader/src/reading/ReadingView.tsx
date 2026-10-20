@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Story, ValidatedProgram } from '@kiny/engine'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { usesStorage, type Story, type ValidatedProgram, type StorageBackend } from '@kiny/engine'
 import {
-  Player, usePlayback, initialState, ProjectStyles,
+  createStorageExecution,Player, usePlayback, initialState, ProjectStyles,
   type PlayState, type ResolveAsset, type CharacterTable,
 } from '@kiny/player'
 import { listSaves, writeSaveSerial, deleteSave, genSaveId } from '../saves/store'
@@ -20,8 +20,9 @@ function fmtTime(ts: number): string {
  * 「存档 / 读档」面板可手动存多份、择一读取、删除。storyId 缺省时禁用存档（如纯渲染测试）。
  */
 export function ReadingView({
-  story, program, storyId, resolveAsset, initial, title, onBack, projectCss = '', characters,
+  storageBackend,story, program, storyId, resolveAsset, initial, title, onBack, projectCss = '', characters,
 }: {
+  storageBackend?:StorageBackend
   story: Story
   program?: ValidatedProgram
   storyId?: string
@@ -37,7 +38,8 @@ export function ReadingView({
 }) {
   // 驱动交给 usePlayback（逐行揭示 + stepMode）；读档时整体换 story + 从存档态续。
   const [driven, setDriven] = useState<{ story: Story; initial: PlayState }>({ story, initial: initial ?? initialState })
-  const pb = usePlayback(driven.story, resolveAsset, driven.initial)
+  const storageEnabled=useMemo(()=>program?usesStorage(program):false,[program])
+  const pb = usePlayback(driven.story, resolveAsset, driven.initial, {storageEnabled})
   const state = pb.state
   const [saves, setSaves] = useState<SaveRecord[]>([])
   const [panelOpen, setPanelOpen] = useState(false)
@@ -114,7 +116,7 @@ export function ReadingView({
 
   const onLoad = (save: SaveRecord) => {
     if (!program) return
-    const res = restoreSave(program, save)
+    const res = restoreSave(program, save,storageBackend?createStorageExecution(storageBackend):undefined)
     if (!res.ok) {
       setNotice(
         res.reason === 'fingerprint-mismatch'

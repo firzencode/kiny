@@ -1,3 +1,4 @@
+import {createLibraryStorage,createStorageExecution} from '@kiny/player'
 import { useEffect, useRef, useState } from 'react'
 import { listLibrary, importKip, openPackage, deleteStory } from './library/store'
 import { probeIndexedDB } from './library/db'
@@ -159,13 +160,13 @@ export function App() {
     setBusyBoth(true)
     setError(null)
     try {
-      const loaded = loadFromLibrary(await openPackage(id))
+      const loaded = loadFromLibrary(await openPackage(id),meta=>createLibraryStorage(meta.id,id))
       let story = loaded.story
       let initial: PlayState | undefined
       if (mode === 'continue') {
         const save = await readSave(id, AUTO_SAVE_ID)
         if (save) {
-          const res = restoreSave(loaded.program, save)
+          const res = restoreSave(loaded.program, save,createStorageExecution(loaded.storage))
           if (res.ok) { story = res.story; initial = res.play }
           else setError(
             res.reason === 'fingerprint-mismatch'
@@ -211,6 +212,7 @@ export function App() {
       {error && <div className="toast-error" role="alert" onClick={() => setError(null)}>{error}</div>}
       {view.kind === 'reading' ? (
         <ReadingView
+          storageBackend={view.reading.loaded.storage}
           story={view.reading.story}
           program={view.reading.loaded.program}
           storyId={view.reading.storyId}

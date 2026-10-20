@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { StrictMode } from 'react'
+import { StrictMode, useLayoutEffect } from 'react'
 import { render, screen, act, fireEvent } from '@testing-library/react'
 import { loadProjectFromFiles, analyze, resolveStart, createStory, plainText } from '@kiny/engine'
 import type { Story } from '@kiny/engine'
 import { usePlayback } from './usePlayback'
 import { Player } from '../components/Player'
 import type { RevealBinding } from '../components/StoryLog'
-import { initialState, advance, type PlayState } from '../driver/storyDriver'
+import { initialState, advance, step, type PlayState } from '../driver/storyDriver'
 import type { ResolveAsset } from '../host/commands'
 
 const RESOLVE: ResolveAsset = (name) => 'demo/assets/' + name
@@ -454,4 +454,28 @@ describe('usePlayback', () => {
     pump()
     expect(container.textContent).toContain('新故事的开场长行。')
   })
+})
+it('does not step on checkpoint mount under StrictMode but resumes on the next click',()=>{
+ const story=makeStory('@step_mode("line")\nfirst\nsecond\n-> END')
+ // The reconstructed log and interpreter already point just after first.
+ const init=step(story,initialState,RESOLVE).state
+ let pb:ReturnType<typeof usePlayback>|undefined
+ function Probe(){pb=usePlayback(story,RESOLVE,init,{resumeFromCheckpoint:true});return <button onClick={()=>pb!.onContentClick()}>next</button>}
+ render(<StrictMode><Probe/></StrictMode>)
+ expect(pb!.state.log).toEqual(init.log)
+ act(()=>pb!.reveal.onLatestRevealed!())
+ fireEvent.click(screen.getByText('next'))
+ expect(pb!.state.log).toHaveLength(2)
+})
+it('starts normal forward playback from a checkpoint with no output yet',()=>{
+ const story=makeStory('@step_mode("line")\nfirst\n@storage_set("future",1)\nsecond\n-> END')
+ let pb:ReturnType<typeof usePlayback>|undefined
+ function Probe(){pb=usePlayback(story,RESOLVE,initialState,{resumeFromCheckpoint:true});return <pre>{pb.state.log.map(e=>e.kind==='narration'?plainText(e.spans):'').join('|')}</pre>}
+ render(<Probe/>);expect(screen.getByText('first')).toBeInTheDocument();expect(pb!.state.error).toBeNull()
+})
+
+it('keeps ordinary story initialization after layout effects',()=>{
+ const story=makeStory('first\n* [finish] -> END'),next=vi.spyOn(story,'continue'),seen:number[]=[]
+ function Probe(){usePlayback(story,RESOLVE);useLayoutEffect(()=>{seen.push(next.mock.calls.length)},[]);return null}
+ render(<Probe/>);expect(seen[0]).toBe(0);expect(next).toHaveBeenCalled()
 })

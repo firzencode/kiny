@@ -22,7 +22,7 @@ export const DEFAULT_TEXT_FADE = 300 // ms
 /** 宿主当前的视觉/音频/呈现意图。纯数据，由 React effect / 播放壳落地为真实副作用。 */
 export interface HostState {
   bg: string | null
-  bgm: { src: string; playing: boolean } | null
+  bgm: { src: string; playing: boolean; volume?: number } | null
   /** 正文推进模式（@step_mode），默认 flow。 */
   stepMode: StepMode
   /**
@@ -78,6 +78,12 @@ function nonNeg(v: unknown, fallback: number): number {
   return Number.isFinite(n) && n >= 0 ? n : fallback
 }
 
+/** 老存档可能没有 volume：按改动前的满音量播放。 */
+export function effectiveBgmVolume(bgm: { volume?: unknown }): number {
+  const n = Number(bgm.volume)
+  return bgm.volume == null || !Number.isFinite(n) ? 1 : Math.min(1, Math.max(0, n))
+}
+
 /** spec §11.1 命令 → HostState 转移。意外命令原样返回。纯函数。 */
 export function applyCommand(s: HostState, e: CommandEvent, resolve: ResolveAsset): HostState {
   const url = (name: unknown) => resolve(String(name))
@@ -87,7 +93,7 @@ export function applyCommand(s: HostState, e: CommandEvent, resolve: ResolveAsse
     case 'bg_hide':
       return { ...s, bg: null, bgTreatment: 'theme' }
     case 'bgm_play':
-      return { ...s, bgm: { src: url(e.args[0]), playing: true } }
+      return { ...s, bgm: { src: url(e.args[0]), playing: true, volume: effectiveBgmVolume({ volume: e.args[1] }) } }
     case 'bgm_pause':
       return { ...s, bgm: s.bgm ? { ...s.bgm, playing: false } : null }
     case 'bgm_stop':

@@ -1,8 +1,13 @@
 import { assembleFromFiles } from '@kiny/engine'
-import type { Story, ValidatedProgram } from '@kiny/engine'
-import { parseCharacters, type CharacterTable } from '@kiny/player'
+import type { Story, ValidatedProgram, StorageBackend } from '@kiny/engine'
+import { parseCharacters, createLiveStorageSession, type StorageSession, type CharacterTable } from '@kiny/player'
+
+import { createViewerStorage, usesStorage } from './storage'
 
 export interface LoadedStory {
+  storageBackend:StorageBackend
+  storageSession:StorageSession
+  usesStorage:boolean
   story: Story
   assetBase: string
   /** 作品前端资源编译成的一段 css（@font-face + 各 .css）；无资源为空串。 */
@@ -43,12 +48,16 @@ export function buildStory(
   projectCss = '',
   charactersText: string | null = null,
 ): LoadOutcome {
-  const res = assembleFromFiles(manifestText, files, { seed, manifestName })
+  let storageBackend!:StorageBackend
+  let storageSession!:StorageSession
+  const res = assembleFromFiles(manifestText, files, { seed, manifestName, storageFactory(meta){
+    storageBackend=createViewerStorage(meta);storageSession=createLiveStorageSession(storageBackend);return storageSession.execution
+  } })
   if (!res.ok) return res
   return {
     ok: true,
     value: {
-      story: res.story,
+      story: res.story, storageBackend, storageSession, usesStorage:usesStorage(res.program),
       assetBase,
       projectCss,
       characters: parseCharacters(charactersText),

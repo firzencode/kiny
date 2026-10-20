@@ -1325,7 +1325,8 @@ button {
 .graph-svg:active { cursor: grabbing; }
 .graph-empty { flex: 1; height: 100%; display: flex; align-items: center; justify-content: center; color: var(--text-faint); font-size: 13px; }
 
-.graph-node { cursor: pointer; }
+.graph-node { cursor: grab; }
+.graph-node:active { cursor: grabbing; }
 .graph-node-box { fill: var(--bg-2); stroke: var(--border-2); stroke-width: 1.2; transition: fill .12s, stroke .12s; }
 .graph-node:hover .graph-node-box { stroke: var(--accent-line); }
 .graph-node-title { fill: var(--text); font-size: 12px; font-weight: 600; pointer-events: none; }
@@ -1353,7 +1354,7 @@ button {
 
 .graph-toolbar { position: absolute; right: 12px; bottom: 12px; display: flex; align-items: center; gap: 4px; padding: 4px 6px; background: var(--bg-1); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.18); }
 .graph-toolbar button { width: 26px; height: 26px; display: inline-flex; align-items: center; justify-content: center; border: none; background: transparent; color: var(--text-dim); border-radius: 5px; cursor: pointer; font-size: 15px; }
-.graph-toolbar button:last-of-type { width: auto; padding: 0 8px; font-size: 12px; }
+.graph-toolbar .graph-text-button { width: auto; padding: 0 8px; font-size: 12px; }
 .graph-toolbar button:hover { background: var(--bg-3); color: var(--text); }
 .graph-scale { font-size: 11px; color: var(--text-faint); min-width: 34px; text-align: right; padding-right: 2px; }
 .graph-hint { position: absolute; left: 12px; bottom: 12px; padding: 4px 10px; background: var(--bg-1); border: 1px solid var(--border); border-radius: 6px; font-size: 11px; color: var(--text-dim); }

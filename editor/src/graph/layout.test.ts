@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { parse, analyze } from '@kiny/engine'
 import type { ProjectFile } from '@kiny/engine'
 import { buildGraph } from './buildGraph'
-import { layout } from './layout'
+import { layout, withNodePositions } from './layout'
 
 function graphOf(sources: Record<string, string>, entry?: string) {
   const files: ProjectFile[] = Object.entries(sources).map(([path, src]) => parse(src, path))
@@ -89,5 +89,36 @@ describe('layout', () => {
     expect(jiaFull.laidStitches.length).toBe(2)
     expect(jiaCol.laidStitches.length).toBe(0)
     expect(jiaCol.h).toBeLessThan(jiaFull.h) // 折叠后更矮
+  })
+
+  it('手动坐标同时移动 knot、stitch 出入边和 END，保留原始布局', () => {
+    const g = graphOf({
+      'main.kin': '-> 甲.子\n=== 甲 ===\n= 子\n-> 乙\n=== 乙 ===\n-> END',
+    })
+    const base = layout(g)
+    const before = structuredClone(base)
+    const moved = withNodePositions(base, new Map([
+      ['甲', { x: -100, y: -50 }], ['END', { x: 1000, y: 500 }],
+    ]))
+    const jia = moved.nodes.find((n) => n.id === '甲')!
+    expect(jia.laidStitches[0]).toMatchObject({ x: -94, y: -20 })
+    expect(moved.edges.find((e) => e.to === '甲::子')!.points[1]).toEqual({ x: -100, y: -10.5 })
+    expect(moved.edges.find((e) => e.from === '甲::子')!.points[0]).toEqual({ x: 84, y: -10.5 })
+    expect(moved.edges.find((e) => e.to === 'END')!.points[1]).toEqual({ x: 1000, y: 520 })
+    expect(moved.width).toBe(1178) // -100 到 END 右边 1078
+    expect(moved.height).toBe(590) // -50 到 END 底边 540
+    expect(base).toEqual(before)
+  })
+
+  it('手动移动自环与未解析残桩时，两端同步移动', () => {
+    const g = graphOf({ 'main.kin': '-> 甲\n=== 甲 ===\n-> 甲' })
+    g.edges.push({ id: 'missing', from: '甲', to: '缺失', kind: 'divert', line: 4, resolved: false, target: '缺失' })
+    const moved = withNodePositions(layout(g), new Map([['甲', { x: -80, y: 70 }]]))
+    expect(moved.edges.find((e) => e.from === '甲' && e.to === '甲')!.points).toEqual([
+      { x: 104, y: 89 }, { x: -80, y: 89 },
+    ])
+    expect(moved.edges.find((e) => e.id === 'missing')!.points).toEqual([
+      { x: 104, y: 89 }, { x: 150, y: 89 },
+    ])
   })
 })

@@ -1,4 +1,5 @@
-import { EMPTY_CHARACTERS } from '@kiny/player'
+import {createViewerStorage} from './load/storage'
+import { EMPTY_CHARACTERS, createLiveStorageSession } from '@kiny/player'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -26,7 +27,8 @@ function realLoaded(): LoadedStory {
   const { program } = analyze(res.files)
   const start = resolveStart(program!, res.entry)!
   const seed = 12345
-  return { story: createStory(program!, { start, seed }), assetBase: 'demo/', projectCss: '', characters: EMPTY_CHARACTERS, title: '雾港之夜', version: '1.0.0', id: undefined, program: program!, start, seed }
+  const storageBackend=createViewerStorage({name:'雾港之夜'}),storageSession=createLiveStorageSession(storageBackend)
+  return { storageBackend,storageSession,usesStorage:false,story: createStory(program!, { start, seed }), assetBase: 'demo/', projectCss: '', characters: EMPTY_CHARACTERS, title: '雾港之夜', version: '1.0.0', id: undefined, program: program!, start, seed }
 }
 
 /**
@@ -42,7 +44,8 @@ function loadedWithMidChoice(): LoadedStory {
   const { program } = analyze(res.files)
   const start = resolveStart(program!, res.entry)!
   const seed = 12345
-  return { story: createStory(program!, { start, seed }), assetBase: 'demo/', projectCss: '', characters: EMPTY_CHARACTERS, title: '雾港之夜', version: '1.0.0', id: undefined, program: program!, start, seed }
+  const storageBackend=createViewerStorage({name:'雾港之夜'}),storageSession=createLiveStorageSession(storageBackend)
+  return { storageBackend,storageSession,usesStorage:false,story: createStory(program!, { start, seed }), assetBase: 'demo/', projectCss: '', characters: EMPTY_CHARACTERS, title: '雾港之夜', version: '1.0.0', id: undefined, program: program!, start, seed }
 }
 
 /**
@@ -60,7 +63,8 @@ function loadedWithError(): LoadedStory {
   const { program } = analyze(res.files)
   const start = '起'
   const seed = 12345
-  return { story: createStory(program!, { start, seed }), assetBase: 'demo/', projectCss: '', characters: EMPTY_CHARACTERS, title: '雾港之夜', version: '1.0.0', id: undefined, program: program!, start, seed }
+  const storageBackend=createViewerStorage({name:'雾港之夜'}),storageSession=createLiveStorageSession(storageBackend)
+  return { storageBackend,storageSession,usesStorage:false,story: createStory(program!, { start, seed }), assetBase: 'demo/', projectCss: '', characters: EMPTY_CHARACTERS, title: '雾港之夜', version: '1.0.0', id: undefined, program: program!, start, seed }
 }
 
 describe('App', () => {
@@ -126,14 +130,19 @@ describe('多存档', () => {
     expect(listSaves(KEY)).toHaveLength(1) // 旧键保留，同名的另一份作品日后也要从这里复制
   })
 
-  it('auto 档重放分歧 → 从头开始并提示（存档不静默复用）', async () => {
+  it('auto 档重放分歧保留原档，确认后才从头开始', async () => {
     vi.mocked(loadStory).mockResolvedValue({ ok: true, value: realLoaded() })
     putSave({ id: AUTO_SAVE_ID, kind: 'auto', seed: 12345, seq: [{ kind: 'choice', pos: 9 }] })
+    const original=localStorage.getItem(KEY)
     render(<App />)
     await waitFor(() => expect(screen.getByText('雾港之夜')).toBeInTheDocument())
     await userEvent.click(screen.getByRole('button', { name: '开始阅读' }))
-    await waitFor(() => expect(screen.getByText(/已从头开始/)).toBeInTheDocument())
-    expect(screen.getAllByText('开场白。').length).toBeGreaterThan(0)
+    await screen.findByText(/无法续读/)
+    expect(localStorage.getItem(KEY)).toBe(original)
+    expect(screen.queryByText('开场白。')).toBeNull()
+    await userEvent.click(screen.getByRole('button',{name:'重新开始'}))
+    await userEvent.click(screen.getByRole('button',{name:'确认重新开始'}))
+    expect((await screen.findAllByText('开场白。')).length).toBeGreaterThan(0)
   })
 
   it('点选项写 auto 档；「＋ 存档当前进度」另写一条手动档', async () => {

@@ -40,7 +40,7 @@ export function buildSymbolTable(files: ProjectFile[]): SymbolTable {
         continue
       }
       fragments.push({ file: frag.file, line: frag.line, scope: frag.scope, references: r.references, assigns: r.assigns, nodesAccess: r.nodesAccess, syntaxError: null, ...(frag.panelTemplate ? { panelTemplate: true as const } : {}) })
-      for (const name of r.declares) declarations.push({ name, file: frag.file, line: frag.line, scope: frag.scope })
+      for (const name of r.declares) declarations.push({ name, declarationKind:r.declarationKinds.get(name), file: frag.file, line: frag.line, scope: frag.scope })
     }
   }
 
@@ -60,9 +60,15 @@ export function buildSymbolTable(files: ProjectFile[]): SymbolTable {
     s.add(p.name)
     locals.set(p.knot, s)
   }
+  const readonlyGlobals = new Set<string>()
+  const readonlyLocals = new Map<string, Set<string>>()
+  for(const d of declarations) if(d.declarationKind === 'const') {
+    if(d.scope.kind==='global') readonlyGlobals.add(d.name)
+    else { const names=readonlyLocals.get(d.scope.name)??new Set<string>(); names.add(d.name);readonlyLocals.set(d.scope.name,names) }
+  }
   const labelSet = new Set(labels.map((l) => l.name))
 
-  return { knots, stitches, declarations, labels, params, fragments, globals, locals, labelSet }
+  return { knots, stitches, declarations, labels, params, fragments, globals, locals, labelSet, readonlyGlobals, readonlyLocals }
 }
 
 function collectLabels(block: ContentBlock, file: string, out: LabelSite[]): void {

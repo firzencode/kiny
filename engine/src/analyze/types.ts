@@ -16,6 +16,7 @@ export type Scope = { kind: 'global' } | { kind: 'knot'; name: string }
 
 /** 一处 let/const/function 顶层声明名的出现（带定位）。 */
 export interface DeclSite {
+  declarationKind?: string
   name: string
   file: string
   line: number
@@ -61,6 +62,8 @@ export interface SymbolTable {
   params: ParamSite[]
   fragments: FragmentInfo[]
   // 派生的快速查询集
+  readonlyGlobals?: Set<string>
+  readonlyLocals?: Map<string, Set<string>>
   globals: Set<string>
   locals: Map<string, Set<string>>
   labelSet: Set<string>
@@ -70,6 +73,8 @@ export interface ValidatedProgram {
   files: ProjectFile[]
   knots: Map<string, Knot>
   stitches: Map<string, Map<string, Stitch>>
+  readonlyGlobals?: Set<string>
+  readonlyLocals?: Map<string, Set<string>>
   globals: Set<string>
   locals: Map<string, Set<string>>
   labels: Set<string>

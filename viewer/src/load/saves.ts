@@ -21,6 +21,8 @@ const LEGACY_PREFIX = 'kiny-progress:'
 
 /** 一条存档：种子 + 交互序列足以经 replayToStory 重建完整播放态。 */
 export interface ViewerSave {
+  /** Preserve unsupported payloads verbatim until an explicit load validates them. */
+  storage?:unknown
   /** 自动存档恒为 AUTO_SAVE_ID；手动存档为 32 位十六进制。 */
   id: string
   kind: 'auto' | 'manual'
@@ -61,27 +63,32 @@ function isSave(v: unknown): v is ViewerSave {
   return !!m && typeof m === 'object' && typeof m.timestamp === 'number' && typeof m.label === 'string'
 }
 
-/**
- * 读出整份列表并排序：auto 置顶，其余按时间倒序。整份解析失败（非 JSON / 非数组）→ 空列表；
- * 数组里个别元素形状非法 → 只丢那一条，其余照常返回——`writeSave` 是「读全量 → 过滤 → 全量覆写」，
- * 若这里改用 `every` 整份判空，一条坏记录会在下次任意一次自动存档时把全部好档一起覆写没。
- */
+/** 读取原始列表；读写失败不冒充空列表。列表展示只返回有效档，写入/删除保留非目标原始记录。 */
+function readStoredList(key:string):{ok:true;entries:unknown[]}|{ok:false;reason:'corrupt'|'unavailable'} {
+  let raw:string|null
+  try {raw=localStorage.getItem(key)} catch {return {ok:false,reason:'unavailable'}}
+  if(raw===null)return {ok:true,entries:[]}
+  try {
+    const entries:unknown=JSON.parse(raw)
+    return Array.isArray(entries)?{ok:true,entries}:{ok:false,reason:'corrupt'}
+  } catch {return {ok:false,reason:'corrupt'}}
+}
+
+export type AutoSaveRead = {kind:'missing'|'corrupt-list'|'unavailable'} | {kind:'ready';save:ViewerSave} | {kind:'corrupt-auto';meta:{label:string;timestamp:number|null}}
+/** Distinguish a damaged auto from absence without repairing or discarding its bytes. */
+export function readAutoSave(key:string):AutoSaveRead {
+  const list=readStoredList(key)
+  if(!list.ok)return {kind:list.reason==='corrupt'?'corrupt-list':'unavailable'}
+  const auto=list.entries.find(e=>e!==null && typeof e==='object' && (e as {id?:unknown}).id===AUTO_SAVE_ID)
+  if(auto===undefined)return {kind:'missing'}
+  if(isSave(auto))return {kind:'ready',save:auto}
+  const m=(auto as {meta?:{label?:unknown;timestamp?:unknown}}).meta
+  return {kind:'corrupt-auto',meta:{label:typeof m?.label==='string'?m.label:'损坏的自动存档',timestamp:typeof m?.timestamp==='number' && Number.isFinite(m.timestamp)?m.timestamp:null}}
+}
+
 export function listSaves(key: string): ViewerSave[] {
-  let raw: string | null
-  try {
-    raw = localStorage.getItem(key)
-  } catch {
-    return [] // localStorage 不可用（隐私模式 / 禁用）
-  }
-  if (raw === null) return []
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return []
-  }
-  if (!Array.isArray(parsed)) return []
-  return sortSaves(parsed.filter(isSave))
+  const list=readStoredList(key)
+  return list.ok?sortSaves(list.entries.filter(isSave)):[]
 }
 
 function sortSaves(saves: ViewerSave[]): ViewerSave[] {
@@ -92,7 +99,7 @@ function sortSaves(saves: ViewerSave[]): ViewerSave[] {
 }
 
 /** 落一整份列表；配额满 / 不可用 → false（调用方提示，不阻断阅读）。 */
-function putAll(key: string, saves: ViewerSave[]): boolean {
+function putAll(key: string, saves: unknown[]): boolean {
   try {
     localStorage.setItem(key, JSON.stringify(saves))
     return true
@@ -103,13 +110,17 @@ function putAll(key: string, saves: ViewerSave[]): boolean {
 
 /** 写入 / 覆盖一条存档（按 id）。返回是否成功。 */
 export function writeSave(key: string, save: ViewerSave): boolean {
-  const rest = listSaves(key).filter((s) => s.id !== save.id)
+  const list=readStoredList(key)
+  if(!list.ok)return false
+  const rest=list.entries.filter(s=>s===null || typeof s!=='object' || (s as {id?:unknown}).id!==save.id)
   return putAll(key, [...rest, save])
 }
 
 /** 删一条存档。返回是否成功（与 writeSave 同口径：配额满 / 不可用 → false）。 */
 export function deleteSave(key: string, id: string): boolean {
-  return putAll(key, listSaves(key).filter((s) => s.id !== id))
+  const list=readStoredList(key)
+  if(!list.ok)return false
+  return putAll(key,list.entries.filter(s=>s===null || typeof s!=='object' || (s as {id?:unknown}).id!==id))
 }
 
 /** 键是否被写过（区别于「写过但列表为空」）。localStorage 不可用时当作写过——不可用时迁移也做不了。 */

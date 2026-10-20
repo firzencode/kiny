@@ -3,11 +3,12 @@ import type { Story } from '@kiny/engine'
 import { plainText } from '@kiny/engine'
 import {
   Player, usePlayback,
-  type ResolveAsset, type PlayState, type InteractionStep, type CharacterTable,
+  type StorageSession, type ResolveAsset, type PlayState, type InteractionStep, type CharacterTable,
 } from '@kiny/player'
 import {
   AUTO_SAVE_ID, listSaves, writeSave, deleteSave, previewLabel, genSaveId, type ViewerSave,
 } from '../load/saves'
+import { storageSaveFields } from '../load/storage'
 import { ViewerBar } from './ViewerBar'
 import { SavesPanel } from './SavesPanel'
 
@@ -20,8 +21,11 @@ import { SavesPanel } from './SavesPanel'
  * 缺 saveKey / seed 时退化为纯播放（单元测试 / 无持久化场景），不改行为。
  */
 export function PlayingView({
-  story, resolveAsset, initialState, initialSeq, saveKey, seed, onRestart, onLoadSave, characters, title,
+  storageSession,storageEnabled=false,resumeFromCheckpoint,story, resolveAsset, initialState, initialSeq, saveKey, seed, onRestart, onLoadSave, characters, title,
 }: {
+  storageSession?:StorageSession
+  storageEnabled?:boolean
+  resumeFromCheckpoint?:boolean
   story: Story
   resolveAsset: ResolveAsset
   initialState?: PlayState
@@ -35,7 +39,7 @@ export function PlayingView({
   /** 故事名（顶栏展示）。 */
   title?: string
 }) {
-  const pb = usePlayback(story, resolveAsset, initialState)
+  const pb = usePlayback(story, resolveAsset, initialState,{resumeFromCheckpoint,storageEnabled})
   const seqRef = useRef<InteractionStep[]>(initialSeq ? [...initialSeq] : [])
   const [panelOpen, setPanelOpen] = useState(false)
   const [saves, setSaves] = useState<ViewerSave[]>([])
@@ -44,6 +48,8 @@ export function PlayingView({
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // 交互已发生但还没写盘：等推进抵达下一个暂停点（见下方 pause effect）才真正落 auto 档。
   const pendingAutoRef = useRef(false)
+  const observedAutoStoryRef=useRef<Story|null>(null)
+  const autoStorageCursorRef=useRef(resumeFromCheckpoint?storageSession?.cursor??0:0)
 
   // 换 story（「重新开始」/ 恢复另一局，App 每次都 createStory 出新实例）→ 重置交互序列到该局的
   // initialSeq。PlayingView 无 key、不重挂载，故 seqRef 不会自动重置——否则重开后首次交互会把新
@@ -51,6 +57,7 @@ export function PlayingView({
   useEffect(() => {
     seqRef.current = initialSeq ? [...initialSeq] : []
     pendingAutoRef.current = false
+    autoStorageCursorRef.current=resumeFromCheckpoint?storageSession?.cursor??0:0
     setNotice(null)
     if (toastTimerRef.current !== null) clearTimeout(toastTimerRef.current)
     setToast(null)
@@ -73,13 +80,14 @@ export function PlayingView({
   }
 
   // 写一条存档；返回真实成败，不谎报——调用点各自在写之前先判「本就不该写」（缺 saveKey/seed 的纯
-  // 播放场景、脚本已出错的位置）并跳过，只有「确实去写了但没成」（配额满 / localStorage 不可用）才
+  // 播放场景、普通手动存档的错误位置）并跳过。存储故事的自动档必须保留错误前缀；只有「确实去写了但没成」（配额满 / localStorage 不可用）才
   // 算 false 并提示读者。若在这里对「不该写」也返回 true，一旦调用点忘了前置判断就会谎报已存档。
   const put = (kind: ViewerSave['kind'], id: string): boolean => {
-    if (saveKey === undefined || seed === undefined || pb.state.error) return false
+    if (saveKey === undefined || seed === undefined || (pb.state.error && !(kind==='auto' && storageEnabled))) return false
     return writeSave(saveKey, {
       id, kind, seed, seq: seqRef.current,
       meta: { timestamp: Date.now(), label: previewLabel(pb.state) },
+      ...(storageSession?storageSaveFields(story,storageSession,storageEnabled,pb.state.error!==null):{}),
     })
   }
 
@@ -89,18 +97,24 @@ export function PlayingView({
   // 位置会滞后一步（同 shelf ReadingView 的 pendingAuto 处理）。读档不写：onLoadSave 直接换局，
   // 换局触发上面的 story reset effect 会把 pendingAutoRef 清掉，不会在这里补写。
   useEffect(() => {
-    const atPause = pb.state.choices.length > 0 || pb.state.input !== null || pb.state.ended
+    if(observedAutoStoryRef.current!==story){observedAutoStoryRef.current=story;return}
+    const atPause = pb.state.choices.length > 0 || pb.state.input !== null || pb.state.ended || (storageEnabled && pb.state.error!==null)
     if (atPause && pendingAutoRef.current) {
       pendingAutoRef.current = false
-      // 「本就不该写」（缺 saveKey/seed 的纯播放场景、脚本已出错）先于「写失败」判掉：两者都不是
-      // 失败，不该弹「自动保存进度失败」吓读者——尤其脚本出错时读者已经看到错误提示，再报一次
-      // 假失败只会火上浇油。真正写盘失败（配额满 / 隐私模式）才提示，措辞区别于手动存档（读者
-      // 没主动做这个动作），口径同 shelf ReadingView。
-      if (saveKey === undefined || seed === undefined || pb.state.error) return
+      // 普通故事沿用错误态不自动保存的行为；存储故事须保存已经发生的副作用，
+      // 只有确实写盘失败才提示，不能丢失前缀后在刷新时重复写入。
+      if (saveKey === undefined || seed === undefined || (pb.state.error && !storageEnabled)) return
       if (!put('auto', AUTO_SAVE_ID)) showToast('自动保存进度失败')
+      autoStorageCursorRef.current=storageSession?.cursor??0
+      return
+    }
+    // Preserve executed prefixes even when a later command or JS evaluation fails.
+    if(storageEnabled&&storageSession&&storageSession.cursor!==autoStorageCursorRef.current) {
+      autoStorageCursorRef.current=storageSession.cursor
+      if(!put('auto',AUTO_SAVE_ID))showToast('自动保存进度失败')
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps —— put/showToast 每次渲染重建，只按 pb.state 变化判断是否补写。
-  }, [pb.state])
+  }, [pb.state,story])
 
   const record = (s: InteractionStep) => {
     if (saveKey === undefined || seed === undefined) return

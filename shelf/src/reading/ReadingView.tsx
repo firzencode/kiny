@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Story, ValidatedProgram } from '@kiny/engine'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { usesStorage, type Story, type ValidatedProgram, type StorageBackend } from '@kiny/engine'
 import {
-  Player, usePlayback, initialState, ProjectStyles,
+  createStorageExecution,Player, usePlayback, initialState, ProjectStyles,
   type PlayState, type ResolveAsset, type CharacterTable,
 } from '@kiny/player'
 import { listSaves, writeSaveSerial, deleteSave, genSaveId } from '../saves/store'
@@ -26,9 +26,10 @@ function fmtTime(ts: number): string {
  * 临时模式（IndexedDB 不可用）书本身不持久，存档指针没有依附对象，写了就是孤儿档。
  */
 export function ReadingView({
-  story, program, storyId, resolveAsset, initial, title, onBack, projectCss = '', persistent = true,
+  storageBackend,story, program, storyId, resolveAsset, initial, title, onBack, projectCss = '', persistent = true,
   characters,
 }: {
+  storageBackend?:StorageBackend
   story: Story
   program?: ValidatedProgram
   storyId?: string
@@ -46,7 +47,8 @@ export function ReadingView({
 }) {
   const saveKey = persistent ? storyId : undefined
   const [driven, setDriven] = useState<{ story: Story; initial: PlayState }>({ story, initial: initial ?? initialState })
-  const pb = usePlayback(driven.story, resolveAsset, driven.initial)
+  const storageEnabled=useMemo(()=>program?usesStorage(program):false,[program])
+  const pb = usePlayback(driven.story, resolveAsset, driven.initial, {storageEnabled})
   const state = pb.state
   const [saves, setSaves] = useState<SaveRecord[]>([])
   const [panelOpen, setPanelOpen] = useState(false)
@@ -140,7 +142,7 @@ export function ReadingView({
 
   const onLoad = (save: SaveRecord) => {
     if (!program) return
-    const res = restoreSave(program, save)
+    const res = restoreSave(program, save,storageBackend?createStorageExecution(storageBackend):undefined)
     if (!res.ok) {
       setNotice(
         res.reason === 'fingerprint-mismatch'

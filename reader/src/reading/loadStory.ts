@@ -5,12 +5,14 @@ import {
   discoverAssets, buildProjectCss, parseCharacters, CHARACTERS_FILE,
   type ResolveAsset, type CharacterTable,
 } from '@kiny/player'
-import { findManifest, type Story, type ValidatedProgram } from '@kiny/engine'
+import { findManifest, type Story, type ValidatedProgram, type KinyMeta, type StorageBackend } from '@kiny/engine'
 import { assembleStory } from './assembleStory'
 
 export type LoadOutcome =
   | {
       ok: true
+      meta:KinyMeta
+      storage:StorageBackend
       story: Story
       resolveAsset: ResolveAsset
       title: string
@@ -36,7 +38,7 @@ async function collectPaths(dir: string): Promise<string[]> {
   return paths
 }
 
-export async function loadStory(dir: string, seed?: number): Promise<LoadOutcome> {
+export async function loadStory(dir: string, seed?: number, storageFactory?:(meta:KinyMeta)=>StorageBackend): Promise<LoadOutcome> {
   let manifestText: string
   const files = new Map<string, string>()
   let manifestName: string
@@ -68,11 +70,11 @@ export async function loadStory(dir: string, seed?: number): Promise<LoadOutcome
   } catch (e) {
     return { ok: false, message: e instanceof Error ? e.message : '读取故事失败' }
   }
-  const res = assembleStory(manifestText, files, seed, manifestName)
+  const res = assembleStory(manifestText, files, seed, manifestName,storageFactory)
   if (!res.ok) return res
   return {
     ok: true,
-    story: res.story,
+    meta:res.meta,storage:res.storage,story: res.story,
     resolveAsset,
     title: res.title,
     program: res.program,

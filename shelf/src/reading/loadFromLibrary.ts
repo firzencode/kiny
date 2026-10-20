@@ -1,11 +1,13 @@
-import { assembleFromFiles, type Story, type ValidatedProgram } from '@kiny/engine'
+import { assembleFromFiles, type Story, type ValidatedProgram, type KinyMeta, type StorageBackend } from '@kiny/engine'
 import {
-  discoverAssets, buildProjectCss, parseCharacters,
+  createLibraryStorage,createStorageExecution,discoverAssets, buildProjectCss, parseCharacters,
   type ResolveAsset, type CharacterTable,
 } from '@kiny/player'
 import type { UnzippedKip } from '../kip/unzipKip'
 
 export interface Loaded {
+  meta:KinyMeta
+  storage:StorageBackend
   story: Story
   program: ValidatedProgram
   resolveAsset: ResolveAsset
@@ -24,8 +26,12 @@ export interface Loaded {
  * 先 assembleFromFiles 校验装配（失败即抛，此时尚未建任何 objectURL，无泄漏），
  * 再为每个资源 Blob 建 objectURL，resolveAsset 按资源名查表（未知名回退空串，与 viewer 一致）。
  */
-export function loadFromLibrary(pkg: UnzippedKip): Loaded {
-  const res = assembleFromFiles(pkg.manifestText, pkg.kinFiles, { manifestName: pkg.manifestName })
+export function loadFromLibrary(pkg: UnzippedKip, storageFactory?:(meta:KinyMeta)=>StorageBackend): Loaded {
+  let storage!:StorageBackend
+  const res = assembleFromFiles(pkg.manifestText, pkg.kinFiles, { manifestName: pkg.manifestName,storageFactory(meta){
+    storage=storageFactory?.(meta)??createLibraryStorage(meta.id)
+    return createStorageExecution(storage)
+  } })
   if (!res.ok) throw new Error(res.message)
 
   const urlByName = new Map<string, string>()
@@ -43,7 +49,7 @@ export function loadFromLibrary(pkg: UnzippedKip): Loaded {
     resolveAsset,
   }).css
   return {
-    story: res.story,
+    meta:res.meta,storage,story: res.story,
     program: res.program,
     resolveAsset,
     title: res.meta.name,

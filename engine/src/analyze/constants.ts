@@ -35,7 +35,7 @@ function command(init: CommandInit): KinCommandDescriptor {
 export const COMMAND_CATALOG: readonly KinCommandDescriptor[] = [
   command({ name: 'bg_show', description: '显示背景图，可为当前图片取消主题模糊', signature: '@bg_show(image [, treatment])', template: '@bg_show("assets/background.jpg")', firstEditText: 'assets/background.jpg', defaultFavoriteRank: 1 }),
   command({ name: 'bg_hide', description: '隐藏当前背景图', signature: '@bg_hide()', template: '@bg_hide()' }),
-  command({ name: 'bgm_play', description: '播放或切换循环背景音乐', signature: '@bgm_play(audio)', template: '@bgm_play("assets/music.mp3")', firstEditText: 'assets/music.mp3', defaultFavoriteRank: 2 }),
+  command({ name: 'bgm_play', description: '播放或切换循环背景音乐，可选 0–1 音量', signature: '@bgm_play(audio [, volume])', template: '@bgm_play("assets/music.mp3")', firstEditText: 'assets/music.mp3', defaultFavoriteRank: 2 }),
   command({ name: 'bgm_pause', description: '暂停背景音乐', signature: '@bgm_pause()', template: '@bgm_pause()' }),
   command({ name: 'bgm_stop', description: '停止背景音乐', signature: '@bgm_stop()', template: '@bgm_stop()' }),
   command({ name: 'sfx', description: '播放一次性音效', signature: '@sfx(audio)', template: '@sfx("assets/sound.mp3")', firstEditText: 'assets/sound.mp3', defaultFavoriteRank: 3 }),
@@ -49,6 +49,9 @@ export const COMMAND_CATALOG: readonly KinCommandDescriptor[] = [
   command({ name: 'sleep', description: '插入不可跳过的定时停顿', signature: '@sleep(ms)', template: '@sleep(1000)', firstEditText: '1000', defaultFavoriteRank: 6 }),
   command({ name: 'panel', description: '登记、更新或清空固定区域模板', signature: '@panel(slot, template)', template: '@panel("left", "状态")', firstEditText: 'left' }),
   command({ name: 'input', description: '暂停故事并把读者输入写回已声明变量', signature: '@input(var [, hint])', template: '@input(player_name, "请输入文字")', firstEditText: 'player_name' }),
+  command({ name: 'storage_get', description: '读取跨周目记录到变量，缺键保留原值', signature: '@storage_get(key, target)', template: '@storage_get("clear_count", clear_count)', firstEditText: 'clear_count' }),
+  command({ name: 'storage_set', description: '保存跨周目 JSON 数据', signature: '@storage_set(key, value)', template: '@storage_set("clear_count", clear_count)', firstEditText: 'clear_count' }),
+  command({ name: 'storage_remove', description: '删除指定跨周目记录', signature: '@storage_remove(key)', template: '@storage_remove("clear_count")', firstEditText: 'clear_count' }),
 ]
 
 /** §11.1 内置命令名；兼容导出，严格从结构化目录派生。 */

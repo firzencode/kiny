@@ -5,6 +5,7 @@ import { sortByPath } from '../order'
 import { visitBlockTree, type BlockVisitor } from '../parser/visit'
 import type { Frame } from './frames'
 import type { RichSpan } from './spans'
+import type { StorageRead } from '../storage/types'
 
 /**
  * program 的全部 knot（**含合成开场 knot**），确定性顺序：文件按 path 字典序，每文件先开场 knot
@@ -50,6 +51,8 @@ export interface StorySnapshot {
    * 只存模板不存求值结果——restore 后重登记、首次重估必发事件，读档即渲染出当前值。
    */
   panels?: Record<string, string>
+  /** 序章初始化依赖的历史读取结果；只用于重建绑定，不访问或回滚持久后端。 */
+  preambleReads?: Record<string, StorageRead>
 }
 
 /** park 态解码结果（choice 序号已解回 AST 引用），交 Story 直接重建 pendingChoices / pendingInput。 */
@@ -74,6 +77,7 @@ export interface RestoreData {
   frames: Frame[]
   park?: ParkData // park 态已求值结果；ended 时缺省
   panels?: Record<string, string> // `@panel` 活模板本体（槽位 → 模板源串）
+  preambleReads?: Record<string, StorageRead>
 }
 
 /** 一个栈帧 block 的定位：根（knot.body 或 stitch.body）+ 逐层下钻步骤。 */

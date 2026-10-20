@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { OutputEvent } from '@kiny/engine'
 import {
-  emptyHost, applyCommand, applyPanel, effectiveBgTreatment,
+  emptyHost, applyCommand, applyPanel, effectiveBgTreatment, effectiveBgmVolume,
   DEFAULT_TEXT_SPEED, DEFAULT_TEXT_FADE, type ResolveAsset,
 } from './commands'
 
@@ -28,13 +28,24 @@ describe('applyCommand', () => {
   })
   it('bgm_play 设音乐意图为 playing', () => {
     expect(applyCommand(emptyHost, cmd('bgm_play', ['loop.mp3']), RESOLVE).bgm).toEqual({
-      src: 'demo/assets/loop.mp3', playing: true,
+      src: 'demo/assets/loop.mp3', playing: true, volume: 1,
     })
+  })
+  it('bgm_play 可设 0–1 音量，同曲调整不必换文件', () => {
+    const quiet = applyCommand(emptyHost, cmd('bgm_play', ['loop.mp3', 0.25]), RESOLVE)
+    expect(quiet.bgm).toEqual({ src: 'demo/assets/loop.mp3', playing: true, volume: 0.25 })
+    expect(applyCommand(quiet, cmd('bgm_play', ['loop.mp3', 0.7]), RESOLVE).bgm?.volume).toBe(0.7)
+    expect(applyCommand(quiet, cmd('bgm_pause', []), RESOLVE).bgm?.volume).toBe(0.25)
+  })
+  it('bgm 音量越界时钳制，旧存档无音量字段时按原音量播放', () => {
+    expect(applyCommand(emptyHost, cmd('bgm_play', ['loop.mp3', -0.2]), RESOLVE).bgm?.volume).toBe(0)
+    expect(applyCommand(emptyHost, cmd('bgm_play', ['loop.mp3', 1.5]), RESOLVE).bgm?.volume).toBe(1)
+    expect(effectiveBgmVolume({ volume: undefined })).toBe(1)
   })
   it('bgm_pause 保留 src、置 playing=false', () => {
     const playing = applyCommand(emptyHost, cmd('bgm_play', ['loop.mp3']), RESOLVE)
     expect(applyCommand(playing, cmd('bgm_pause', []), RESOLVE).bgm).toEqual({
-      src: 'demo/assets/loop.mp3', playing: false,
+      src: 'demo/assets/loop.mp3', playing: false, volume: 1,
     })
   })
   it('bgm_stop 清音乐', () => {

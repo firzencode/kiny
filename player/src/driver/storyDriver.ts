@@ -1,5 +1,5 @@
 import { RuntimeError } from '@kiny/engine'
-import type { Story, ChoiceView, RichSpan } from '@kiny/engine'
+import type { Story, ChoiceView, RichSpan, StorageFaultCode } from '@kiny/engine'
 import { type HostState, type ResolveAsset, emptyHost, applyCommand, applyPanel } from '../host/commands'
 
 /**
@@ -27,7 +27,7 @@ export interface PlayState {
   /** 停在 @input 输入框时非空；与 choices 互斥（同一时刻至多其一）。 */
   input: InputView | null
   ended: boolean
-  error: { message: string; file?: string; line?: number } | null
+  error: { message: string; file?: string; line?: number; storageCode?:StorageFaultCode } | null
 }
 
 export const initialState: PlayState = {
@@ -69,7 +69,7 @@ export function sleepMillis(raw: unknown): number {
 }
 
 function asError(err: unknown): PlayState['error'] {
-  if (err instanceof RuntimeError) return { message: err.message, file: err.file, line: err.line }
+  if (err instanceof RuntimeError) return { message: err.message, file: err.file, line: err.line, ...(err.storageCode?{storageCode:err.storageCode}:{}) }
   throw err
 }
 
@@ -152,6 +152,7 @@ function reduceEvent(
 
 /** 抵暂停点后归约输入框 / 选项 / 结束态。 */
 function pauseState(story: Story, log: LogEntry[], host: HostState): PlayState {
+  if(story.atReplayBoundary && story.captureReplayPoint().boundary==='event')return {log,host,choices:[],input:null,ended:false,error:null}
   if (story.hasEnded) return { log: [...log, { kind: 'end' }], host, choices: [], input: null, ended: true, error: null }
   const input = story.currentInput
   if (input !== null) {

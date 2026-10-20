@@ -37,6 +37,33 @@ export interface GraphLayout {
   height: number
 }
 
+/** 在自动布局上覆盖手动坐标；拖动只重算平移与边锚点，不重跑分层算法。 */
+export function withNodePositions(base: GraphLayout, positions: ReadonlyMap<string, EdgePoint>): GraphLayout {
+  if (!positions.size || !base.nodes.length) return base
+  const offsets = new Map<string, EdgePoint>()
+  const nodes = base.nodes.map((n) => {
+    const p = positions.get(n.id)
+    if (!p) return n
+    const dx = p.x - n.x
+    const dy = p.y - n.y
+    offsets.set(n.id, { x: dx, y: dy })
+    return { ...n, ...p, laidStitches: n.laidStitches.map((s) => ({ ...s, x: s.x + dx, y: s.y + dy })) }
+  })
+  const edges = base.edges.map((e) => ({
+    ...e,
+    points: e.points.map((p, i) => {
+      const id = i === 0 || !e.resolved ? e.from : e.to
+      const d = offsets.get(ownerKnotId(id))
+      return d ? { x: p.x + d.x, y: p.y + d.y } : p
+    }),
+  }))
+  const minX = Math.min(...nodes.map((n) => n.x))
+  const minY = Math.min(...nodes.map((n) => n.y))
+  const width = Math.max(...nodes.map((n) => n.x + n.w)) - minX
+  const height = Math.max(...nodes.map((n) => n.y + n.h)) - minY
+  return { nodes, edges, width, height }
+}
+
 export const NODE_W = 184
 export const END_W = 78
 export const HEADER_H = 30

@@ -12,12 +12,14 @@ function fmtTime(ts: number): string {
  * 存档 / 读档面板：纯展示 + 回调，自身不碰存储。
  * 结构、类名与文案与 reader / shelf 的同名面板保持一致——三端读者看到的是同一个东西。
  */
-export function SavesPanel({
+type SaveRow={id:string;kind:ViewerSave['kind'];meta:{label:string;timestamp:number|null}}
+
+export function SavesPanel<T extends SaveRow>({
   saves, onSaveNew, onLoad, onDelete, onClose, notice,
 }: {
-  saves: ViewerSave[]
-  onSaveNew: () => void
-  onLoad: (save: ViewerSave) => void
+  saves: T[]
+  onSaveNew?: () => void
+  onLoad: (save: T) => void
   onDelete: (id: string) => void
   onClose: () => void
   notice: string | null
@@ -34,7 +36,7 @@ export function SavesPanel({
           <h2>存档 / 读档</h2>
           <button className="saves-close" aria-label="关闭" onClick={onClose}>×</button>
         </div>
-        <button className="saves-new" onClick={onSaveNew}>＋ 存档当前进度</button>
+        {onSaveNew && <button className="saves-new" onClick={onSaveNew}>＋ 存档当前进度</button>}
         {saves.length === 0 ? (
           <p className="saves-empty">还没有存档。</p>
         ) : (
@@ -48,7 +50,7 @@ export function SavesPanel({
                     {s.kind === 'auto' && <span className="saves-tag">自动</span>}
                     {s.meta.label}
                   </span>
-                  <span className="saves-time">{fmtTime(s.meta.timestamp)}</span>
+                  <span className="saves-time">{s.meta.timestamp===null?'时间未知':fmtTime(s.meta.timestamp)}</span>
                 </div>
                 <button className="saves-load" onClick={() => onLoad(s)}>读取</button>
                 {confirmDelId === s.id ? (

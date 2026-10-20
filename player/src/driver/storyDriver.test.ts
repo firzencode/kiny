@@ -75,7 +75,7 @@ describe('advance', () => {
     // 清屏发生在结束前：log 仅余 end（清空后无新正文），host 背景/BGM 保留
     expect(state.log).toEqual([{ kind: 'end' }])
     expect(state.host.bg).toBe('demo/assets/scene.jpg')
-    expect(state.host.bgm).toEqual({ src: 'demo/assets/loop.mp3', playing: true })
+    expect(state.host.bgm).toEqual({ src: 'demo/assets/loop.mp3', playing: true, volume: 1 })
     expect(state.ended).toBe(true)
   })
 
@@ -102,7 +102,7 @@ describe('advance', () => {
 `
     const { state, sfx } = advance(makeStory(KIN_SFX), initialState, RESOLVE)
     expect(sfx).toEqual(['demo/assets/a.mp3', 'demo/assets/b.mp3'])
-    expect(state.host.bgm).toEqual({ src: 'demo/assets/loop.mp3', playing: true })
+    expect(state.host.bgm).toEqual({ src: 'demo/assets/loop.mp3', playing: true, volume: 1 })
   })
 })
 

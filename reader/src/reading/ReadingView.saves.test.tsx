@@ -1,3 +1,5 @@
+import {assembleFromFiles} from '@kiny/engine'
+import {createImageStorageBackend,createLiveStorageSession} from '@kiny/player'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -152,4 +154,20 @@ describe('ReadingView 存档 / 读档', () => {
     expect(await screen.findByText(/存档失败/)).toBeInTheDocument()
     expect(screen.queryByText('已存档')).not.toBeInTheDocument()
   })
+})
+
+it('manual load reinjects this book backend for subsequent live commands',async()=>{
+ const backend=createImageStorageBackend({records:new Map()})
+ const src='~ let n=0\n@text_speed(0)\n@text_fade(0)\n@storage_get("x",n)\n{n}\n* [finish] -> A\n=== A ===\n@storage_get("x",n)\n@storage_set("x",n+1)\n-> END'
+ const out=assembleFromFiles(MANIFEST,new Map([['main.kin',src]]),{storage:createLiveStorageSession(backend).execution})
+ if(!out.ok)throw new Error(out.message)
+ const first=advance(out.story,initialState,resolve).state
+ const saved=captureSave(out.story,first,'manual','feed',1000)
+ listSaves.mockResolvedValue([saved]);backend.set('x',5)
+ render(<ReadingView story={out.story} program={out.program} storageBackend={backend} initial={first} storyId="abc" resolveAsset={resolve} title="T" onBack={()=>{}} />)
+ await userEvent.click(await screen.findByText('finish'))
+ await waitFor(()=>expect(backend.get('x')).toEqual({found:true,value:6}))
+ await userEvent.click(screen.getByRole('button',{name:'存档 / 读档'}));await userEvent.click(await screen.findByRole('button',{name:'读取'}))
+ expect(backend.get('x')).toEqual({found:true,value:6})
+ await userEvent.click(await screen.findByText('finish'));await waitFor(()=>expect(backend.get('x')).toEqual({found:true,value:7}))
 })

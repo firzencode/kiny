@@ -2,7 +2,7 @@
 export { initialState, advance, step, choose, chooseStep, submitInput, submitInputStep } from './driver/storyDriver'
 export type { PlayState, LogEntry, InputView, AdvanceResult } from './driver/storyDriver'
 export { replay, replayToStory } from './driver/replay'
-export type { ReplayResult, ReplayToStoryResult, InteractionStep } from './driver/replay'
+export type { ReplayResult, ReplayToStoryResult, ReplayOptions, InteractionStep } from './driver/replay'
 // host
 export {
   emptyHost, applyCommand, effectiveBgTreatment,
@@ -29,3 +29,10 @@ export type { CharacterTable, CharacterInfo } from './characters/table'
 // playback
 export { usePlayback } from './playback/usePlayback'
 export type { Playback } from './playback/usePlayback'
+// Scoped browser persistence and private preview images.
+export { resolveStorageScope, storageKey, createStorageExecution, createLocalStorageBackend, createLibraryStorage, captureStorageImage, createImageStorageBackend } from './storage/localStorage'
+export type { StorageScope, StorageImage } from './storage/localStorage'
+export { parseStorageTrace } from './storage/trace'
+export type { StorageOperation, StorageTrace } from './storage/trace'
+export { createLiveStorageSession, createHistoryStorageSession, createShadowStorageSession } from './storage/session'
+export type { StorageSession } from './storage/session'

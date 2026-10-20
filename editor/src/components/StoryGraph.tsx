@@ -2,8 +2,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ValidatedProgram } from '@kiny/engine'
 import { buildGraph, ownerKnotId, END_ID } from '../graph/buildGraph'
 import type { GraphEdge } from '../graph/buildGraph'
-import { layout } from '../graph/layout'
+import { layout, withNodePositions } from '../graph/layout'
 import type { GraphLayout, LaidOutEdge, LaidOutNode } from '../graph/layout'
+import { loadNodePositions, saveNodePositions } from '../graph/positions'
 
 /** knot 数超此阈值 → 降级：折叠 stitch 明细、只画 knot 概览。 */
 const COLLAPSE_THRESHOLD = 200
@@ -16,32 +17,59 @@ interface Transform {
   scale: number
 }
 
-/**
- * 剧情结构图：把项目全部 knot/stitch 与跳转画成有向图（只读可视化 + 点击联动跳转）。
- * 与 Outline 列表互补——列表是当前文件的节点导航，本图是项目级结构总览。
- */
-export function StoryGraph({
-  program,
-  entryPath,
-  activeFile,
-  activeLine,
-  onJump,
-}: {
+interface StoryGraphProps {
   program: ValidatedProgram | null
+  projectDir?: string | null
   entryPath?: string | null
   activeFile?: string | null
   activeLine: number
   onJump: (file: string, line: number) => void
-}) {
+}
+
+interface PointerDrag {
+  pointerId: number
+  target: Element
+  startX: number
+  startY: number
+  x: number
+  y: number
+  scale: number
+  nodeId: string | null
+  moved: boolean
+}
+
+/**
+ * 剧情结构图：项目 knot/stitch 与跳转总览，支持自由排布与点击联动跳转。
+ * 与 Outline 列表互补——列表是当前文件的节点导航，本图是项目级结构总览。
+ */
+export function StoryGraph(props: StoryGraphProps) {
+  // 切换项目时重新加载本机坐标，并结束上一个项目的指针操作和确认弹窗。
+  return <StoryGraphCanvas key={props.projectDir ?? ''} {...props} />
+}
+
+function StoryGraphCanvas({
+  program,
+  projectDir,
+  entryPath,
+  activeFile,
+  activeLine,
+  onJump,
+}: StoryGraphProps) {
   const graph = useMemo(() => buildGraph(program, entryPath ?? null), [program, entryPath])
   const collapsed = graph.nodes.length > COLLAPSE_THRESHOLD
-  const lay = useMemo(() => layout(graph, { collapseStitches: collapsed }), [graph, collapsed])
+  const autoLay = useMemo(() => layout(graph, { collapseStitches: collapsed }), [graph, collapsed])
+  const [positions, setPositions] = useState(() => loadNodePositions(projectDir))
+  const positionsRef = useRef(positions)
+  const lay = useMemo(() => withNodePositions(autoLay, positions), [autoLay, positions])
 
   const containerRef = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
   const [view, setView] = useState<Transform>({ tx: 24, ty: 24, scale: 1 })
   const [hovered, setHovered] = useState<string | null>(null)
-  const panRef = useRef<{ x: number; y: number; tx: number; ty: number } | null>(null)
+  const dragRef = useRef<PointerDrag | null>(null)
+  const suppressClickRef = useRef(false)
+  const resetButtonRef = useRef<HTMLButtonElement>(null)
+  const [resetOpen, setResetOpen] = useState(false)
 
   // 结构签名：仅 knot/边集合变化才重新 fit（编辑正文不丢平移缩放）。
   const sig = useMemo(() => graph.nodes.map((n) => n.id).join('|') + '#' + graph.edges.length, [graph])
@@ -58,19 +86,9 @@ export function StoryGraph({
     return () => ro.disconnect()
   }, [])
 
-  const fit = useMemo(
-    () => (w: number, h: number): Transform => {
-      if (!lay.width || !lay.height || !w || !h) return { tx: 24, ty: 24, scale: 1 }
-      const pad = 48
-      const scale = clamp(Math.min((w - pad) / lay.width, (h - pad) / lay.height, 1.2), MIN_SCALE, MAX_SCALE)
-      return { tx: (w - lay.width * scale) / 2, ty: (h - lay.height * scale) / 2, scale }
-    },
-    [lay],
-  )
-
   // 结构或尺寸变化 → 自动适配（仅在有尺寸时；jsdom 无尺寸则保持默认）。
   useEffect(() => {
-    if (size.w && size.h) setView(fit(size.w, size.h))
+    if (size.w && size.h) setView(fit(lay, size.w, size.h))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, size.w, size.h])
 
@@ -108,27 +126,63 @@ export function StoryGraph({
   }, [hovered, graph.edges])
 
   // 视口裁剪：只渲染视口（含边距）内的节点/边；无尺寸（测试环境）则全渲染。
-  const visible = useMemo(() => cull(lay, view, size), [lay, view, size])
+  const visible = useMemo(() => cull(lay, view, size, dragRef.current?.nodeId), [lay, view, size])
 
   function onBgPointerDown(e: React.PointerEvent) {
-    if ((e.target as Element).closest('.graph-node')) return // 点节点不触发平移
-    panRef.current = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty }
-    ;(e.currentTarget as Element).setPointerCapture?.(e.pointerId)
+    if (dragRef.current) return
+    suppressClickRef.current = false
+    const hit = e.target as Element
+    const nodeId = hit.closest('.graph-node')?.getAttribute('data-node-id') ?? null
+    if (nodeId !== null && e.button !== 0) return
+    const target = nodeId === null ? e.currentTarget as Element : hit
+    const node = nodeId === null ? null : lay.nodes.find((n) => n.id === nodeId)
+    dragRef.current = {
+      pointerId: e.pointerId, target, startX: e.clientX, startY: e.clientY,
+      x: node?.x ?? view.tx, y: node?.y ?? view.ty, scale: view.scale, nodeId, moved: false,
+    }
+    // 捕获在原始命中元素上，单击 stitch 时仍由 stitch 接收 click。
+    target.setPointerCapture?.(e.pointerId)
   }
   function onBgPointerMove(e: React.PointerEvent) {
-    const p = panRef.current
-    if (!p) return
-    // 复检主键仍按住：若某次 pointerup 丢失（指针在窗口外释放 / 触发的是 pointercancel），
-    // panRef 会残留，此后无按键的普通移动本会误触发平移——这里按无按键即判拖拽结束。
+    const p = dragRef.current
+    if (!p || p.pointerId !== e.pointerId) return
     if (e.buttons === 0) {
-      panRef.current = null
+      onBgPointerUp(e)
       return
     }
-    setView((v) => ({ ...v, tx: p.tx + (e.clientX - p.x), ty: p.ty + (e.clientY - p.y) }))
+    const dx = e.clientX - p.startX
+    const dy = e.clientY - p.startY
+    if (p.nodeId !== null) {
+      if (!p.moved && Math.hypot(dx, dy) < 4) return
+      p.moved = true
+      suppressClickRef.current = true
+      const next = new Map(positionsRef.current).set(p.nodeId, { x: p.x + dx / p.scale, y: p.y + dy / p.scale })
+      positionsRef.current = next
+      setPositions(next)
+    } else {
+      setView((v) => ({ ...v, tx: p.x + dx, ty: p.y + dy }))
+    }
   }
   function onBgPointerUp(e: React.PointerEvent) {
-    panRef.current = null
-    ;(e.currentTarget as Element).releasePointerCapture?.(e.pointerId)
+    const p = dragRef.current
+    if (!p || p.pointerId !== e.pointerId) return
+    dragRef.current = null
+    if (p.nodeId !== null && p.moved) saveNodePositions(projectDir, positionsRef.current)
+    if (p.target.hasPointerCapture?.(p.pointerId)) p.target.releasePointerCapture(p.pointerId)
+  }
+
+  function closeReset() {
+    setResetOpen(false)
+    resetButtonRef.current?.focus()
+  }
+
+  function resetLayout() {
+    const next = new Map()
+    positionsRef.current = next
+    setPositions(next)
+    saveNodePositions(projectDir, next)
+    setView(fit(autoLay, size.w, size.h))
+    closeReset()
   }
 
   function onWheel(e: React.WheelEvent) {
@@ -173,6 +227,13 @@ export function StoryGraph({
           onPointerMove={onBgPointerMove}
           onPointerUp={onBgPointerUp}
           onPointerCancel={onBgPointerUp}
+          onLostPointerCapture={onBgPointerUp}
+          onClickCapture={(e) => {
+            if (!suppressClickRef.current) return
+            suppressClickRef.current = false
+            e.preventDefault()
+            e.stopPropagation()
+          }}
           onWheel={onWheel}
         >
           <defs>
@@ -212,15 +273,46 @@ export function StoryGraph({
         <div className="graph-toolbar" role="toolbar" aria-label="结构图视图控制">
           <button type="button" aria-label="放大" onClick={() => zoomBy(1.2)}>＋</button>
           <button type="button" aria-label="缩小" onClick={() => zoomBy(1 / 1.2)}>－</button>
-          <button type="button" aria-label="适配画布" onClick={() => setView(fit(size.w, size.h))}>适配</button>
+          <button type="button" className="graph-text-button" aria-label="适配画布" onClick={() => setView(fit(lay, size.w, size.h))}>适配</button>
+          <button type="button" className="graph-text-button" ref={resetButtonRef} onClick={() => setResetOpen(true)}>重置布局</button>
           <span className="graph-scale" aria-hidden>{Math.round(view.scale * 100)}%</span>
         </div>
       )}
       {collapsed && !empty && (
         <div className="graph-hint">大项目：已折叠 stitch 明细（{graph.nodes.length} 个节点）</div>
       )}
+      {resetOpen && <ResetLayoutDialog onConfirm={resetLayout} onCancel={closeReset} />}
     </div>
   )
+}
+
+function ResetLayoutDialog({ onConfirm, onCancel }: { onConfirm: () => void; onCancel: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCancel() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onCancel])
+  return (
+    <div className="confirm-scrim" onClick={onCancel}>
+      <div className="confirm-dlg" role="dialog" aria-modal="true" aria-label="重置结构图布局" onClick={(e) => e.stopPropagation()}>
+        <h2 className="confirm-title">重置结构图布局</h2>
+        <p className="confirm-body">重置会清除当前项目的手动排布，恢复自动布局。确认重置？</p>
+        <div className="confirm-actions">
+          <button type="button" className="confirm-btn" autoFocus onClick={onCancel}>取消</button>
+          <button type="button" className="confirm-btn primary" onClick={onConfirm}>确认重置</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** 手动坐标可位于原点左上方；fit 必须按实际边界居中。 */
+function fit(lay: GraphLayout, w: number, h: number): Transform {
+  if (!lay.width || !lay.height || !w || !h) return { tx: 24, ty: 24, scale: 1 }
+  const scale = clamp(Math.min((w - 48) / lay.width, (h - 48) / lay.height, 1.2), MIN_SCALE, MAX_SCALE)
+  const minX = Math.min(...lay.nodes.map((n) => n.x))
+  const minY = Math.min(...lay.nodes.map((n) => n.y))
+  return { tx: (w - lay.width * scale) / 2 - minX * scale, ty: (h - lay.height * scale) / 2 - minY * scale, scale }
 }
 
 function NodeView({
@@ -308,7 +400,7 @@ function edgePath(e: LaidOutEdge): string {
 }
 
 /** 视口裁剪：算出可见世界矩形，过滤节点/边。无尺寸时不裁剪。 */
-function cull(lay: GraphLayout, view: Transform, size: { w: number; h: number }): {
+function cull(lay: GraphLayout, view: Transform, size: { w: number; h: number }, draggedId?: string | null): {
   nodes: LaidOutNode[]
   edges: LaidOutEdge[]
 } {
@@ -320,7 +412,8 @@ function cull(lay: GraphLayout, view: Transform, size: { w: number; h: number })
   const bottom = (size.h - view.ty + margin) / view.scale
   const inView = (x: number, y: number, w: number, h: number) =>
     x + w >= left && x <= right && y + h >= top && y <= bottom
-  const nodes = lay.nodes.filter((n) => inView(n.x, n.y, n.w, n.h))
+  // 捕获指针的节点不能在拖拽中卸载，否则跨出画布后会失去后续 move/up。
+  const nodes = lay.nodes.filter((n) => n.id === draggedId || inView(n.x, n.y, n.w, n.h))
   const visIds = new Set(nodes.map((n) => n.id))
   const edges = lay.edges.filter((e) => {
     const a = ownerKnotId(e.from)

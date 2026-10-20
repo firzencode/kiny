@@ -214,3 +214,15 @@ describe('名→id 存档迁移', () => {
     expect(auto?.seed).toBe(42) // 复制来的那条（mk 的 seed），不是 legacy 的 7
   })
 })
+
+it.each(['{not json','{"not":"a list"}'])('does not overwrite or delete an unreadable list: %s',raw=>{
+ localStorage.setItem(KEY,raw)
+ expect(writeSave(KEY,mk('auto','auto',100))).toBe(false);expect(localStorage.getItem(KEY)).toBe(raw)
+ expect(deleteSave(KEY,'auto')).toBe(false);expect(localStorage.getItem(KEY)).toBe(raw)
+})
+it('replaces only the selected id while preserving unrecognized saved records',()=>{
+ const unknown={id:'broken-manual',kind:'manual',seq:null,extra:'keep'},first=mk('auto','auto',100)
+ localStorage.setItem(KEY,JSON.stringify([unknown,first]))
+ expect(writeSave(KEY,mk('auto','auto',200))).toBe(true)
+ expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual([unknown,mk('auto','auto',200)])
+})

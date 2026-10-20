@@ -6,10 +6,12 @@ import { enumerateChoices, resolveBlock, fingerprint } from './snapshot'
 import type { StorySnapshot, RestoreData, ParkData } from './snapshot'
 import { GOLDEN_SEED } from './rng'
 import type { Frame } from './frames'
+import { copyStorageValue } from '../storage/json'
+import type { StorageRead } from '../storage/types'
 
 export { Story } from './story'
-export type { OutputEvent, ChoiceView, StoryOptions, PanelSlot } from './types'
-export { RuntimeError } from './types'
+export type { OutputEvent, ChoiceView, StoryOptions, PanelSlot, StoryReplayPoint } from './types'
+export { RuntimeError, parseStoryReplayPoint } from './types'
 export type { StorySnapshot } from './snapshot'
 export type { RichSpan, PauseKind } from './spans'
 export { plainText } from './spans'
@@ -32,6 +34,7 @@ const RESTORE_SEED = GOLDEN_SEED
 export function restoreStory(
   program: ValidatedProgram,
   snapshot: StorySnapshot,
+  options?: Pick<StoryOptions,'storage'>,
 ):
   | { ok: true; story: Story }
   | { ok: false; reason: 'fingerprint-mismatch' }
@@ -66,6 +69,16 @@ export function restoreStory(
     } else if (snapshot.park?.kind === 'input') {
       park = { kind: 'input', varName: snapshot.park.varName, placeholder: snapshot.park.placeholder }
     }
+    let preambleReads: Record<string, StorageRead> | undefined
+    if (snapshot.preambleReads !== undefined) {
+      const reads = copyStorageValue(snapshot.preambleReads)
+      if (!reads || typeof reads !== 'object' || Array.isArray(reads)) throw new Error('序章读取记录损坏')
+      preambleReads = Object.create(null) as Record<string, StorageRead>
+      for (const [site, read] of Object.entries(reads)) {
+        if (!read || typeof read !== 'object' || Array.isArray(read) || typeof read.found !== 'boolean' || (read.found && !Object.hasOwn(read, 'value'))) throw new Error('序章读取记录损坏')
+        preambleReads[site] = read.found ? { found: true, value: read.value! } : { found: false }
+      }
+    }
     restore = {
       entry: snapshot.entry,
       turns: snapshot.turns,
@@ -82,13 +95,14 @@ export function restoreStory(
       frames,
       park,
       panels: snapshot.panels,
+      preambleReads,
     }
   } catch (e) {
     return { ok: false, reason: 'corrupt', detail: (e as Error).message }
   }
 
   try {
-    const story = new Story(program, { start: snapshot.current.knot, seed: RESTORE_SEED }, restore)
+    const story = new Story(program, { start: snapshot.current.knot, seed: RESTORE_SEED, storage: options?.storage }, restore)
     return { ok: true, story }
   } catch (e) {
     // 构造期 buildGlobals 跑作者 preamble 抛 RuntimeError = 脚本坏，非存档坏。

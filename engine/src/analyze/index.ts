@@ -2,6 +2,7 @@ import type { ProjectFile } from '../parser/ast'
 import type { AnalyzeResult, Diagnostic, ValidatedProgram } from './types'
 import { buildSymbolTable } from './symbols'
 import { checkNames } from './checks/names'
+import { checkStorageTargets } from './checks/storage'
 import { checkCommands } from './checks/commands'
 import { checkDiverts } from './checks/diverts'
 import { checkNodes } from './checks/nodes'
@@ -32,6 +33,7 @@ export function analyze(files: ProjectFile[]): AnalyzeResult {
   const diagnostics: Diagnostic[] = [
     ...checkNames(files),
     ...checkCommands(files),
+    ...checkStorageTargets(files,table),
     ...checkDiverts(files, table),
     ...checkNodes(table),
     ...checkIdentifiers(table),
@@ -50,6 +52,8 @@ export function analyze(files: ProjectFile[]): AnalyzeResult {
         files,
         knots: table.knots,
         stitches: table.stitches,
+        readonlyGlobals: table.readonlyGlobals,
+        readonlyLocals: table.readonlyLocals,
         globals: table.globals,
         locals: table.locals,
         labels: table.labelSet,

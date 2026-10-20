@@ -105,3 +105,23 @@ describe('makePreviewPort · 既有命令', () => {
     expect(recompute).not.toHaveBeenCalled()
   })
 })
+
+it('real port forward and back use the same storage lifecycle as UI',async()=>{
+ const {parse,analyze,resolveStart}=await import('@kiny/engine')
+ const {resolveStorageScope}=await import('@kiny/player')
+ const {createPreviewStorageRun}=await import('./storage')
+ const {computePreview,computePreviewForward}=await import('./computePreview')
+ const source='~ let n=0\n@storage_get("x",n)\n* [finish] -> A\n=== A ===\n@storage_get("x",n)\n@storage_set("x",n+1)\n-> END'
+ const a=analyze([parse(source,'main.kin')]);if(!a.program)throw new Error('fixture')
+ const program=a.program,start=resolveStart(program,'main.kin')!,resolve=(n:string)=>n
+ const run=createPreviewStorageRun(resolveStorageScope('preview','port-test',{kind:'project',value:'/port'}))
+ let snap=computePreview(program,start,1,[],resolve,null,run)
+ const port=makePreviewPort({getSeq:()=>snap.interactionSeq,getPlay:()=>snap.play,getStale:()=>snap.stale,getProgram:()=>program,getResolve:()=>resolve,cancel:()=>{},
+  recompute:(_p,seq)=>{snap=computePreview(program,start,1,seq,resolve,snap.play,run);return snap},
+  forward:next=>{snap=computePreviewForward(program,start,1,snap.interactionSeq,next,resolve,snap.play,run);return snap},
+ })
+ port.choose(0);expect(run.backend.get('x')).toEqual({found:true,value:1})
+ port.back();expect(run.backend.get('x')).toEqual({found:true,value:1})
+ port.choose(0);expect(run.backend.get('x')).toEqual({found:true,value:2})
+ run.backend.remove('x')
+})

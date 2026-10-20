@@ -1,5 +1,5 @@
 import { restoreStory, plainText } from '@kiny/engine'
-import type { Story, ValidatedProgram } from '@kiny/engine'
+import type { Story, ValidatedProgram, StorageExecution } from '@kiny/engine'
 import type { PlayState } from '@kiny/player'
 import type { SaveRecord } from './types'
 
@@ -46,8 +46,8 @@ export type RestoreOutcome =
  * 恢复一条存档：从（同一份 .kin 重装的）program + 快照重建 Story（续推用），
  * 配回存档里的 PlayState（渲染当前屏）。fingerprint 失配 / 损坏 → 优雅降级，交调用方提示。
  */
-export function restoreSave(program: ValidatedProgram, save: SaveRecord): RestoreOutcome {
-  const res = restoreStory(program, save.snapshot)
+export function restoreSave(program: ValidatedProgram, save: SaveRecord, storage?:StorageExecution): RestoreOutcome {
+  const res = restoreStory(program, save.snapshot,{storage})
   if (!res.ok) return res
   return { ok: true, story: res.story, play: save.play }
 }

@@ -1,3 +1,4 @@
+import type { StorageExecution } from './storage/types'
 import { loadProjectFromFiles } from './project/memory'
 import type { KinyMeta } from './project/types'
 import { analyze, resolveStart } from './analyze'
@@ -6,6 +7,8 @@ import { createStory } from './runtime'
 import type { Story } from './runtime'
 
 export interface AssembleOptions {
+  storage?: StorageExecution
+  storageFactory?: (meta: KinyMeta) => StorageExecution
   /** 引擎 PRNG 种子；缺省随宿主真随机（同一 program 每次游玩 `random(...)` 可不同）。测试传固定值复现。 */
   seed?: number
   /** 所定位的 manifest 文件名（`<项目名>.kiw` 或旧 `kiny.json`），供错误消息定位。缺省 `kiny.json`。 */
@@ -62,6 +65,6 @@ export function assembleFromFiles(
   const warnings = diagnostics
     .filter((d) => d.severity === 'warning')
     .map((d) => ({ code: d.code, message: d.message, line: d.line }))
-  const story = createStory(program, { start, seed })
+  const story = createStory(program, { start, seed, storage: opts.storageFactory?.(res.meta) ?? opts.storage })
   return { ok: true, story, program, start, seed, meta: res.meta, warnings }
 }

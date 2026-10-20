@@ -9,6 +9,7 @@ export interface NodesAccess {
 
 export interface JsAnalysis {
   declares: string[]
+  declarationKinds: Map<string, string>
   references: string[]
   /** 自由（非局部绑定）标识符的赋值目标：`random = 5` / `random++`——供检测「给内置函数赋值」。 */
   assigns: string[]
@@ -262,6 +263,11 @@ export function analyzeJs(code: string, mode: 'expr' | 'stmt'): JsAnalysis | { e
     else if (stmt.type === 'FunctionDeclaration' || stmt.type === 'ClassDeclaration') declaredTop.add(stmt.id.name)
   }
   const declares = [...declaredTop]
+  const declarationKinds = new Map<string,string>()
+  for (const stmt of program.body) {
+    if (stmt.type === 'VariableDeclaration') for(const d of stmt.declarations) collectPatternNames(d.id,n=>declarationKinds.set(n,stmt.kind))
+    else if (stmt.type === 'FunctionDeclaration' || stmt.type === 'ClassDeclaration') declarationKinds.set(stmt.id.name,stmt.type)
+  }
 
   // 作用域绑定 top（用于引用解析，非导出）：顶层声明 + 提升的（含嵌套块内）var/function。
   for (const n of declaredTop) top.add(n)
@@ -269,5 +275,5 @@ export function analyzeJs(code: string, mode: 'expr' | 'stmt'): JsAnalysis | { e
 
   for (const stmt of program.body) visit(stmt)
 
-  return { declares, references: [...references], assigns: [...assigns], nodesAccess }
+  return { declares, declarationKinds, references: [...references], assigns: [...assigns], nodesAccess }
 }

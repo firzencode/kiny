@@ -1,5 +1,10 @@
+import { buildStorageSiteMap } from '../storage/sites'
+import { copyStorageValue } from '../storage/json'
+import { StorageFault } from '../storage/types'
+import type { StorageRead } from '../storage/types'
 import type { ValidatedProgram } from '../analyze/types'
 import { openingKnotName } from '../analyze'
+import { visitBlockTree } from '../parser/visit'
 import type {
   Choice,
   ChoiceGroup,
@@ -19,7 +24,7 @@ import type { Rng } from './rng'
 import { makeVariants } from './variants'
 import type { Variants } from './variants'
 import { RuntimeError, PANEL_SLOTS } from './types'
-import type { ChoiceView, OutputEvent, StoryOptions, PanelSlot } from './types'
+import type { ChoiceView, OutputEvent, StoryOptions, PanelSlot, StoryReplayPoint } from './types'
 import type { RichSpan } from './spans'
 import { makeTextSpan, mergeSpans, sameSpans } from './spans'
 import { scanInline } from '../parser/inline'
@@ -49,6 +54,13 @@ export class Story {
   private readonly stack = new FrameStack()
   private buffer: RichSpan[] | null = null
   private bufferGlued = false // buffer 末尾来自 glue 文本，待与后续内容粘连，不可 flush
+  private replayEvents = 0
+  private replayStorage = 0
+  private replayVmSteps = 0
+  private replayReleased = false
+  private storageError: RuntimeError | null = null
+  private readonly preambleGets = new WeakSet<Command>()
+  private readonly preambleReads: Record<string, StorageRead> = Object.create(null)
   private canContinueCache: boolean | null = null // canContinue 幂等缓存（B2）；推进后失效，null=未算
   private ended = false
   private currentKnot!: Knot
@@ -79,7 +91,7 @@ export class Story {
 
   constructor(
     private readonly program: ValidatedProgram,
-    options: StoryOptions,
+    private readonly options: StoryOptions,
     restore?: RestoreData,
   ) {
     const knot = this.program.knots.get(options.start)
@@ -88,7 +100,11 @@ export class Story {
     // 原始 entry——须记为 this.start，否则 restored 故事再存档时 serialize 会把 entry 写成当前 knot，
     // 下次读档便丢失「入口开场文件 preamble 最后跑」的顺序，跨文件读依赖会误抛（见 buildGlobals）。
     this.start = restore ? restore.entry : options.start
+    if (restore?.preambleReads) Object.assign(this.preambleReads, restore.preambleReads)
     for (const f of this.program.files) {
+      visitBlockTree(f.preamble, undefined, { element: el => {
+        if (el.kind === 'command' && el.name === 'storage_get') this.preambleGets.add(el)
+      } })
       for (const k of f.knots) this.knotFile.set(k.name, f.path)
     }
     this.rng = makeRng(options.seed ?? DEFAULT_SEED)
@@ -108,7 +124,7 @@ export class Story {
     // 跳过入口开场 knot 所属文件（其 preamble 留待进入开场 knot 时按序执行、即最后跑）。restore 无
     // enterKnot 兜底，须自行补跑该文件的 preamble 以重建其函数（A4），且 deferSkipped=true 让它**最后**
     // 跑——复刻正常播放的建全局顺序，避免入口文件 preamble 读取的跨文件全局在 restore 早跑时尚未就绪而误抛。
-    this.buildGlobals(this.start, restore !== undefined)
+    this.buildGlobals(this.start, restore !== undefined, restore?.frames)
     // 标签计数初始化为 0
     for (const label of this.program.labels) {
       ;(this.G as Record<string, unknown>)[label] = 0
@@ -228,6 +244,7 @@ export class Story {
       stack,
       ...(park ? { park } : {}),
       ...(Object.keys(panels).length > 0 ? { panels } : {}),
+      ...(Object.keys(this.preambleReads).length > 0 ? { preambleReads: copyStorageValue(this.preambleReads) as unknown as Record<string, StorageRead> } : {}),
     }
   }
 
@@ -240,7 +257,7 @@ export class Story {
    *   enterKnot，故不会二次执行），既重建其函数（A4），又与正常播放同序——入口文件 preamble 读取的
    *   跨文件全局在其他文件之后才求值，不会因 restore 早跑（字典序靠前）而未就绪误抛。
    */
-  private buildGlobals(skipOpeningOf?: string, deferSkipped = false): void {
+  private buildGlobals(skipOpeningOf?: string, deferSkipped = false, restoreFrames: readonly Frame[] = []): void {
     const files = sortByPath(this.program.files)
     const deferred: ProjectFile[] = []
     for (const f of files) {
@@ -248,16 +265,33 @@ export class Story {
         if (deferSkipped) deferred.push(f) // restore：最后补跑；正常启动：交给 enterKnot
         continue
       }
-      this.runFilePreamble(f)
+      this.runFilePreamble(f, deferSkipped)
     }
-    for (const f of deferred) this.runFilePreamble(f)
+    for (const f of deferred) {
+      const root = restoreFrames.findIndex(frame => frame.block === f.preamble)
+      // 子帧尚未完成时，父游标已越过它；其后的顶层声明仍属于未来。
+      const pendingFrom = root < 0 ? undefined : restoreFrames[root]!.index - (root < restoreFrames.length - 1 ? 1 : 0)
+      this.runFilePreamble(f, deferSkipped, true, pendingFrom)
+    }
   }
 
   /** 执行单个文件 preamble 里的逻辑元素（~ / ~~~）建全局；文本 / 跳转元素照常跳过。 */
-  private runFilePreamble(f: ProjectFile): void {
-    for (const el of f.preamble) {
+  private runFilePreamble(f: ProjectFile, restoring = false, entryOpening = false, pendingFrom?: number): void {
+    for (const [index, el] of f.preamble.entries()) {
       if (el.kind === 'logicLine' || el.kind === 'logicBlock') {
         this.runLogic(el.code, true, f.path, el.line)
+      } else if (restoring) {
+        const sites = buildStorageSiteMap(this.program)
+        let unread = false
+        // 只还原实际经过的读取副本，不重算分支条件，也不调用存储后端。
+        visitBlockTree([el], undefined, { element: child => {
+          if (child.kind !== 'command' || child.name !== 'storage_get') return
+          const read = this.preambleReads[sites.get(child)!]
+          if (!read) { unread = true; return }
+          if (read?.found) this.G[child.args[1]!] = copyStorageValue(read.value)
+        } })
+        // 入口尚未经过的读取后方声明留给故事栈；已跳过的分支与其它文件的声明不受阻断。
+        if (entryOpening && unread && ((el.kind === 'command' && el.name === 'storage_get') || (pendingFrom !== undefined && index >= pendingFrom))) return
       }
     }
   }
@@ -291,7 +325,17 @@ export class Story {
    * 之后重复读返回缓存值、不再执行作者 JS / 不推进 / 不抛。真正的推进副作用只留在 `continue()` / `choose()`
    * / `submitInput()`——它们改变状态后 `invalidateCanContinue()` 失效缓存，下次读重新计算。
    */
+  captureReplayPoint():StoryReplayPoint {
+    return {version:1,interactions:this.turns,events:this.replayEvents,storage:this.replayStorage,vmSteps:this.replayVmSteps,boundary:this.atReplayBoundary?this.options.replayStop!.boundary:(this.canContinueCache===false?'pause':'event')}
+  }
+  get atReplayBoundary():boolean {
+    const p=this.options.replayStop
+    return !this.replayReleased && p!==undefined && p.interactions===this.turns && p.events===this.replayEvents && p.storage===this.replayStorage && p.vmSteps===this.replayVmSteps
+  }
+  releaseReplayBoundary():void {this.replayReleased=true;this.invalidateCanContinue()}
   get canContinue(): boolean {
+    if(this.atReplayBoundary)return false
+    if (this.storageError) throw this.storageError
     if (this.canContinueCache === null) this.canContinueCache = this.computeCanContinue()
     return this.canContinueCache
   }
@@ -312,6 +356,7 @@ export class Story {
       return this.pendingPanelEvents.length > 0
     }
     this.advanceToEvent()
+    if(this.atReplayBoundary)return false
     // 抵达一个事件边界（有行待 flush / park 命令 / park 选项 / park 输入 / 结束）——在此重估活模板。
     // 放这里而非 continue() 里：暂停点上宿主不会再调 continue()，重估必须由 canContinue 驱动，
     // 且本函数有幂等缓存（invalidateCanContinue 后才重算），不会对同一状态重复求值作者表达式。
@@ -319,8 +364,8 @@ export class Story {
     if (this.buffer !== null && !this.bufferGlued) return true
     if (this.pendingPanelEvents.length > 0) return true
     if (this.pendingInput !== null) return false // 停在输入框，等读者提交（与 pendingChoices 对偶，须先于 parkedCommand——@input 元素亦是 command）
+    if (this.pendingChoices.length > 0) return false // 等玩家选择；后续命令尚未到达，不能抢先交付。
     if (this.parkedCommand() !== null) return true // 停在命令，下次 continue 产出 command 事件
-    if (this.pendingChoices.length > 0) return false // 停在选项，让玩家选
     return !this.ended
   }
 
@@ -329,7 +374,7 @@ export class Story {
    * 它们在 advanceToEvent 的循环里被消化，故不能被「停在命令 → 等 continue 产出 command 事件」的
    * 早退守卫拦下。
    */
-  private static readonly INTERPRETED = new Set(['input', 'panel'])
+  private static readonly INTERPRETED = new Set(['input', 'panel', 'storage_get', 'storage_set', 'storage_remove'])
 
   /** 栈顶游标是否停在一个待产出的命令元素（advanceToEvent 在命令硬边界停下）。 */
   private parkedCommand(): Command | null {
@@ -397,6 +442,7 @@ export class Story {
 
   continue(): OutputEvent {
     if (!this.canContinue) throw new RuntimeError('continue() 在 !canContinue 时被调用')
+    this.replayEvents++
     this.invalidateCanContinue() // 本次将推进/产出状态，缓存作废（须在上面读过 canContinue 之后）
     // 文本统一经缓冲产出：canContinue 为真且 buffer 成行时，优先 flush 文本。
     if (this.buffer !== null) {
@@ -412,6 +458,7 @@ export class Story {
     if (cmd === null) {
       throw new RuntimeError('internal: canContinue 为真但无可产出事件')
     }
+    this.replayVmSteps++
     const ev = this.step(cmd, this.stack.current!)
     if (ev === null) {
       throw new RuntimeError('internal: 命令 step 未产出事件')
@@ -435,6 +482,7 @@ export class Story {
       // 与逻辑行 `~ varName = v` 同一 L→G 作用域链回写，不必关心变量是全局还是局部。
       this.runLogic(`${varName} = ${JSON.stringify(v)}`, false)
     }
+    this.replayEvents=0
     this.turns++
     this.autoSteps = 0 // 玩家交互 = 取得进展，重置死循环兜底（防 @input 落循环里被 STEP_BUDGET 误伤）
     this.pendingInput = null
@@ -453,6 +501,7 @@ export class Story {
     this.invalidateCanContinue() // 选择 = 推进状态，canContinue 缓存作废
     const entry = this.pendingChoices[index]!
     this.pendingChoices = []
+    this.replayEvents=0
     this.turns++
     this.autoSteps = 0 // 玩家交互 = 取得进展，重置死循环计数器
     const ev = this.takeChoice(entry.choice)
@@ -501,6 +550,7 @@ export class Story {
       return
     }
     for (;;) {
+      if(this.atReplayBoundary)return
       if (++this.autoSteps > STEP_BUDGET) {
         throw new RuntimeError(
           `疑似死循环：在节点「${this.currentKnot?.name ?? '?'}」处无玩家交互地自动推进超过 ${STEP_BUDGET} 步`,
@@ -517,6 +567,7 @@ export class Story {
       if (this.buffer !== null && !this.bufferGlued) return
       // 消费待处理的跳转。点击正文（非 glue）已先 flush；glue 文本跨跳转继续累积。
       if (this.pendingDivert !== null) {
+        this.replayVmSteps++
         const pd = this.pendingDivert
         this.pendingDivert = null
         if (pd.targetExpr !== undefined) this.doDynamicDivert(pd.targetExpr, pd.line)
@@ -534,10 +585,12 @@ export class Story {
       if (!frame) {
         // 栈空：先 flush 缓冲再结束（含开口 glue 文本定型成行）。
         if (this.settleBufferIntoLine()) return
+        this.replayVmSteps++
         this.ended = true
         return
       }
       const el = frame.block[frame.index]!
+      if(el.kind!=='command')this.replayVmSteps++
       if (el.kind === 'text') {
         // 文本就地累积进 buffer；glue 则继续合并，否则成行（下一轮顶部 flush）。
         const spans = this.renderSpans(el.segments, el.line)
@@ -554,10 +607,18 @@ export class Story {
         continue
       }
       if (el.kind === 'command') {
+        if (['storage_get','storage_set','storage_remove'].includes(el.name)) {
+          if(this.settleBufferIntoLine()) return
+          this.replayVmSteps++
+          this.executeStorage(el)
+          frame.index++
+          continue
+        }
         if (el.name === 'panel') {
           // @panel 是 engine 内部处理、不透传的命令（同 @input 一类）：登记 / 替换该槽的活模板后
           // **继续推进**（它不是暂停点）。命令是硬边界，故先把已成行文本交出去。
           if (this.settleBufferIntoLine()) return
+          this.replayVmSteps++
           this.registerPanel(el)
           frame.index++
           continue
@@ -566,6 +627,7 @@ export class Story {
           // @input 是唯一 engine 内部处理、不透传的命令：先 flush 已成行文本（命令硬边界），
           // 再 park 成输入暂停。游标**停在** @input 元素上（不推进）——快照据此天然重建（无需 index 回退）。
           if (this.settleBufferIntoLine()) return // 有缓冲文本 → 先交 continue flush，下轮再 park input
+          this.replayVmSteps++
           const placeholder = el.args.length > 1 ? String(this.evalArg(el.args[1]!, el.line)) : null
           this.pendingInput = { varName: el.args[0]!, placeholder }
           return
@@ -618,6 +680,37 @@ export class Story {
   /** 选项条件求值；null 视为无条件。 */
   private condOk(c: Choice): boolean {
     return c.condition === null ? true : Boolean(this.evalCondition(c.condition, c.line))
+  }
+
+  private executeStorage(el:Command):void {
+    try {
+      const target=el.name==='storage_get'?el.args[1]!:null
+      let scope:Scope|null=null
+      if(target!==null) {
+        const localDeclared=this.program.locals.get(this.currentKnot.name)?.has(target)??false
+        const isLocal=localDeclared && this.L!==this.G
+        scope=isLocal ? this.L : this.G
+        const readonly=isLocal ? this.program.readonlyLocals?.get(this.currentKnot.name)?.has(target) : this.program.readonlyGlobals?.has(target)
+        if(!scope||!Object.hasOwn(scope,target)||readonly)throw new StorageFault('invalid-value','@storage_get 的目标必须是已声明、可写的变量')
+      }
+      const key=this.evalArg(el.args[0]!,el.line)
+      if(typeof key!=='string')throw new StorageFault('invalid-key','持久化键必须是字符串')
+      const value=el.name==='storage_set'?copyStorageValue(this.evalArg(el.args[1]!,el.line)):undefined
+      const storage=this.options.storage
+      if(!storage)throw new StorageFault('unsupported','当前环境不支持持久化存储')
+      this.replayStorage++
+      const site=buildStorageSiteMap(this.program).get(el)!
+      if(el.name==='storage_get') {
+        const read=storage.get({site,key})
+        if(this.preambleGets.has(el))this.preambleReads[site]=read.found?{found:true,value:copyStorageValue(read.value)}:{found:false}
+        if(read.found)scope![target!]=copyStorageValue(read.value)
+      }else if(el.name==='storage_set')storage.set({site,key,value:value!})
+      else storage.remove({site,key})
+    }catch(e) {
+      this.storageError=e instanceof RuntimeError?e:new RuntimeError((e as Error).message,this.currentFile ?? this.program.files.find(f=>openingKnotName(f.path)===this.currentKnot.name)?.path,el.line)
+      if(e instanceof StorageFault)this.storageError.storageCode=e.code
+      throw this.storageError
+    }
   }
 
   /** 求值一个命令实参表达式（含 @input 的 placeholder），出错包成带源定位的 RuntimeError。 */

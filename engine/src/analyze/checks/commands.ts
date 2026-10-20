@@ -50,6 +50,9 @@ export function checkCommands(files: ProjectFile[]): Diagnostic[] {
         if (el.kind !== 'command') return
         if (!COMMAND_NAMES.has(el.name)) {
           out.push({ severity: 'error', code: 'unknown-command', message: `未知命令：@${el.name}`, file, line: el.line })
+         } else if (['storage_get','storage_set','storage_remove'].includes(el.name)) {
+          const argc=el.name==='storage_remove'?1:2
+          if(el.args.length!==argc)out.push({severity:'error',code:'storage-arity',message:`@${el.name} 需要 ${argc} 个参数`,file,line:el.line})
         } else if (el.name === 'bg_show') {
           // treatment 允许表达式，非法值运行期回落 theme；这里只锁住公开的一至二参签名。
           if (el.args.length < 1 || el.args.length > 2) {

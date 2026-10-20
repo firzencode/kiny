@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Story } from '@kiny/engine'
 import { initialState, step, chooseStep, submitInputStep, type PlayState } from '../driver/storyDriver'
 import type { ResolveAsset } from '../host/commands'
@@ -31,7 +31,7 @@ function atPause(s: PlayState): boolean {
  * - 打字中点击 → 立即整行显示（跳过打字）。
  * 抵选项 / 结束即停，交由 Player 的 Choices / 结束渲染。viewer / reader 消费。
  */
-export function usePlayback(story: Story, resolve: ResolveAsset, initial: PlayState = initialState): Playback {
+export function usePlayback(story: Story, resolve: ResolveAsset, initial: PlayState = initialState, options?:{resumeFromCheckpoint?:boolean;storageEnabled?:boolean}): Playback {
   const [state, setState] = useState<PlayState>(initial)
   const [sfx, setSfx] = useState<string[]>([])
   const [skipToken, setSkipToken] = useState(0)
@@ -105,7 +105,7 @@ export function usePlayback(story: Story, resolve: ResolveAsset, initial: PlaySt
 
   // Story 首次 / 换档（读者读档）→ 重置到该 story 的 initial 并 step。ref 守卫兼挡 StrictMode 双调用。
   // 新故事 initial=initialState（step 首帧、逐字揭示开场）；读档 initial=存档态（已在暂停点、log 完整，step 落回同一暂停点）。
-  useEffect(() => {
+  const reset = useCallback(() => {
     if (lastStoryRef.current === story) {
       // 同一 story 重跑 effect（StrictMode 双跑）：上一轮 cleanup 只清了定时器句柄，等待意图还在
       // ——按剩余时长重挂，否则「开场即 @sleep」的故事在 dev 下会永久卡住（flow 模式点也点不动）。
@@ -124,8 +124,13 @@ export function usePlayback(story: Story, resolve: ResolveAsset, initial: PlaySt
     setAwaitingClick(false)
     revealingRef.current = false
     cancelSleep() // 旧故事的未决停顿不得把旧行续到新故事上
-    doStep()
+    if(!options?.resumeFromCheckpoint || (init.log.length===0&&!atPause(init)))doStep()
+    else if(!atPause(init)) { revealingRef.current=true;setAwaitingClick(init.host.stepMode==='line') }
   }, [story, doStep, cancelSleep, scheduleSleep])
+  const beforeReveal=options?.storageEnabled===true || options?.resumeFromCheckpoint===true
+  useLayoutEffect(() => { if(beforeReveal)reset() }, [beforeReveal,reset])
+  useEffect(() => { if(!beforeReveal)reset() }, [beforeReveal,reset])
+
 
   // 卸载：只清定时器句柄（回调不该打到已卸载组件上），**保留**等待意图——
   // StrictMode 的「模拟卸载」也走这里，上面的 reset effect 会按剩余时长重挂。

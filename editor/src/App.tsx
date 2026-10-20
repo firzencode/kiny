@@ -1,14 +1,15 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
-import { resolveStart, validFont } from '@kiny/engine'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { resolveStart, validFont, usesStorage } from '@kiny/engine'
 import type { KinCommandDescriptor, ValidatedProgram } from '@kiny/engine'
-import { discoverAssets, buildProjectCss, scopeCss, familyOf, parseCharacters, CHARACTERS_FILE } from '@kiny/player'
+import { discoverAssets, buildProjectCss, scopeCss, familyOf, parseCharacters, CHARACTERS_FILE, resolveStorageScope } from '@kiny/player'
 import type { PlayState, ResolveAsset, InteractionStep, AssetIssue } from '@kiny/player'
 import type { FileGateway, Manifest } from './files/gateway'
 import { defaultKipName, defaultWebpageDirName, buildProjectData, newStoryId, isTextFile, isThemeFile, isCharactersFile, isKinFile } from './files/gateway'
 import { editorReducer, initialEditorState, anyDirty, activeBuffer } from './state/editorReducer'
 import { useDebouncedValidation, type ValidationOutcome } from './hooks/useDebouncedValidation'
 import { createIncrementalValidator, kinSourcesOf } from './validate/validate'
-import { computePreview } from './preview/computePreview'
+import {createPreviewStorageRun,type PreviewStorageRun} from './preview/storage'
+import { computePreview,computePreviewForward } from './preview/computePreview'
 import { usePreviewPlayback, type PreviewPlayback } from './preview/usePreviewPlayback'
 import { makePreviewPort } from './preview/previewPort'
 import { parseOutline } from './syntax/kin'
@@ -265,11 +266,25 @@ export function App({ gateway }: { gateway: FileGateway }) {
   const errorCount = state.diagnostics.filter((d) => d.severity === 'error').length
   const warnCount = state.diagnostics.filter((d) => d.severity === 'warning').length
 
+  const previewStorageRef=useRef<{key:string;run:PreviewStorageRun}|null>(null)
+  const getPreviewStorage=useCallback((reset=false):PreviewStorageRun|undefined=>{
+    const current=committedStateRef.current
+    if(!current.projectDir)return undefined
+    const scope=resolveStorageScope('preview',current.manifest?.id,{kind:'project',value:current.projectDir})
+    const key=JSON.stringify(scope),prior=previewStorageRef.current
+    if(reset||prior?.key!==key||!prior.run.active) {
+      prior?.run.invalidate()
+      previewStorageRef.current={key,run:createPreviewStorageRun(scope)}
+    }
+    return previewStorageRef.current!.run
+  },[])
+  useEffect(()=>()=>previewStorageRef.current?.run.invalidate(),[])
+
   // 保位重算
   const recompute = useCallback(
     (prog: ValidatedProgram | null, seq: InteractionStep[], resolve: ResolveAsset, prev: PlayState | null, emitSfx = false): PreviewSnapshot => {
       const start = prog && entryRef.current ? resolveStart(prog, entryRef.current) : null
-      const snap = computePreview(prog, start, seedRef.current, seq, resolve, prev)
+      const snap = computePreview(prog, start, seedRef.current, seq, resolve, prev,prog?getPreviewStorage():undefined)
       setPlay(snap.play); playRef.current = snap.play
       interactionSeqRef.current = snap.interactionSeq
       setStale(snap.stale); staleRef.current = snap.stale
@@ -288,6 +303,9 @@ export function App({ gateway }: { gateway: FileGateway }) {
   // 忘了开着、误判自己的演出效果。配合预览栏那个常驻标记，忘关的代价最多到下次重开编辑器为止。
   const [fastForward, setFastForward] = useState(false)
   const preview: PreviewPlayback = usePreviewPlayback(onPreviewCommit, fastForward)
+  // 源码失效即撤销旧 Story 的前向推进，不等 300ms 校验；保留本局轨迹供影子重算。
+  const previewUsesStorage=useMemo(()=>program?usesStorage(program):false,[program])
+  useLayoutEffect(() => { if(previewUsesStorage)preview.cancel() }, [state.runId, previewUsesStorage, preview.cancel])
 
   // 预览端口（内置 AI / 外部控制 / UI「← 上一步」共用；实现与单测见 preview/previewPort.ts）。
   // 每个动作前先中止在飞的人工打字动画：否则动画后续的 doStep 会覆盖刚 recompute 出的瞬时态。
@@ -299,6 +317,14 @@ export function App({ gateway }: { gateway: FileGateway }) {
     getProgram: () => programRef.current,
     getResolve: () => resolveRef.current,
     recompute,
+    forward:(next)=>{
+      const prog=programRef.current,start=prog&&entryRef.current?resolveStart(prog,entryRef.current):null
+      const snap=computePreviewForward(prog,start,seedRef.current,interactionSeqRef.current,next,resolveRef.current,playRef.current,getPreviewStorage())
+      setPlay(snap.play);playRef.current=snap.play;interactionSeqRef.current=snap.interactionSeq
+      setStale(snap.stale);staleRef.current=snap.stale;setSfxQueue(snap.sfx)
+      return snap
+    },
+    restart:()=>{getPreviewStorage(true);return recompute(programRef.current,[],resolveRef.current,playRef.current)},
     cancel: preview.cancel,
   }), [recompute, preview.cancel])
 
@@ -450,6 +476,7 @@ export function App({ gateway }: { gateway: FileGateway }) {
     try {
       const proj = await gateway.readProject(dir)
       resolveRef.current = gateway.makeResolveAsset(dir)
+      previewStorageRef.current?.run.invalidate();previewStorageRef.current=null
       preview.cancel() // 项目切换/关闭：避免旧项目的动画残留定时器跨项目触发
       interactionSeqRef.current = []
       playRef.current = null; setPlay(null)
@@ -635,6 +662,7 @@ export function App({ gateway }: { gateway: FileGateway }) {
   // - 编辑窗（'editor'）：开启动窗 → 关本编辑窗（互斥交接，不留空编辑窗）。
   // - web（null）：就地 dispatch project_closed 回启动页（单页 SPA）。
   const doCloseProject = async () => {
+    preview.cancel();previewStorageRef.current?.run.invalidate();previewStorageRef.current=null
     // 编辑窗关项目也走 destroy() 硬关窗口；先显式落盘当前对话，防丢最后一轮（a6）。
     await ai.flush().catch(() => { /* 落盘失败不阻断关闭 */ })
     if (settings.autosaveRecovery && state.projectDir) {
@@ -1088,7 +1116,7 @@ export function App({ gateway }: { gateway: FileGateway }) {
     const prog = programRef.current
     const start = prog && entryRef.current ? resolveStart(prog, entryRef.current) : null
     if (!prog || start === null) { setStale(true); staleRef.current = true; return } // 程序当前无效：冻结，等下次编辑重算恢复有效再读到这个交互序列
-    preview.choose(prog, start, seedRef.current, prior, pos, resolveRef.current)
+    preview.choose(prog, start, seedRef.current, prior, pos, resolveRef.current,getPreviewStorage())
   }
   const onSubmitInputPreview = (text: string) => {
     const prior = interactionSeqRef.current
@@ -1096,10 +1124,12 @@ export function App({ gateway }: { gateway: FileGateway }) {
     const prog = programRef.current
     const start = prog && entryRef.current ? resolveStart(prog, entryRef.current) : null
     if (!prog || start === null) { setStale(true); staleRef.current = true; return } // 程序当前无效：冻结，等下次编辑重算恢复
-    preview.submit(prog, start, seedRef.current, prior, text, resolveRef.current)
+    preview.submit(prog, start, seedRef.current, prior, text, resolveRef.current,getPreviewStorage())
   }
   // ↺ 重开预览：随机模式换新种子、确定性模式回落固定种子；翻设置开关本身不换，下一次 ↺ 才生效。
   const onRestart = () => {
+    preview.cancel()
+    const storage=getPreviewStorage(true)
     const nextSeed = settings.previewRandomSeed ? randomSeed() : SESSION_SEED
     seedRef.current = nextSeed
     setPreviewSeed(nextSeed)
@@ -1107,7 +1137,7 @@ export function App({ gateway }: { gateway: FileGateway }) {
     const prog = programRef.current
     const start = prog && entryRef.current ? resolveStart(prog, entryRef.current) : null
     if (!prog || start === null) { setStale(true); staleRef.current = true; return }
-    preview.restart(prog, start, nextSeed, resolveRef.current)
+    preview.restart(prog, start, nextSeed, resolveRef.current,storage)
   }
 
   // 返回上一步（作者调试工具）：委派给预览端口的 back——与动作层 back 命令同一处实现，
@@ -1425,6 +1455,7 @@ export function App({ gateway }: { gateway: FileGateway }) {
             <div className="dock-body">
               {view.rightTab === 'graph' ? (
                 <StoryGraph
+                  projectDir={state.projectDir}
                   program={program}
                   entryPath={state.entry}
                   activeFile={state.activeFile}

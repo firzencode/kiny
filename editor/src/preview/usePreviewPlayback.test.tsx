@@ -275,3 +275,16 @@ describe('usePreviewPlayback', () => {
     expect(pb.active).toBe(false)
   })
 })
+it('cancelled sleep cannot write through a revoked preview run',async()=>{
+ const {createPreviewStorageRun}=await import('./storage')
+ const {resolveStorageScope,createLocalStorageBackend}=await import('@kiny/player')
+ vi.useFakeTimers()
+ const scope=resolveStorageScope('preview','cancel-test',{kind:'project',value:'/cancel'}),run=createPreviewStorageRun(scope)
+ const p=build('@sleep(1000)\n@storage_set("late",1)\n-> END')
+ let pb!:PreviewPlayback
+ const view=render(<Harness onReady={value=>{pb=value}}/>)
+ act(()=>pb.restart(p.program,p.start,1,RESOLVE,run))
+ act(()=>{pb.cancel();run.invalidate();vi.advanceTimersByTime(1500)})
+ expect(createLocalStorageBackend(scope).get('late')).toEqual({found:false})
+ view.unmount();vi.useRealTimers()
+})
